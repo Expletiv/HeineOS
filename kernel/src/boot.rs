@@ -103,6 +103,7 @@ pub extern "C" fn main(multiboot_magic: u32, multiboot: &multiboot::BootInfo) ->
     // Temp solution: setup paging so user threads can access (all) pages
     setup_initial_paging();
 
+    dump_memory_map(&memory_map);
     init_physical_memory_allocator(&memory_map);
 
     info!("Kernel initialized successfully!");
@@ -268,6 +269,59 @@ fn init_physical_memory_allocator(memory_map: &MemoryMapOwned) {
             }
         }
     }
+}
+
+const NUM_MEMORY_TYPES: usize = 16;
+
+fn dump_memory_map(memory_map: &MemoryMapOwned) {
+    let mut pages_per_type = [0u64; NUM_MEMORY_TYPES];
+    let mut pages_unknown = 0u64; // OEM- oder herstellerspezifische Typen
+    let mut num_entries = 0usize;
+
+    debug!("===== UEFI Memory Map =====");
+    debug!("Start              - Ende                 Seiten  Typ");
+
+    for entry in memory_map.entries() {
+        let end = entry.phys_start + entry.page_count * PAGE_SIZE as u64;
+         
+         debug!("0x{:016x} - 0x{:016x} {:>8}  {:?}",
+               entry.phys_start, end, entry.page_count, entry.ty);
+
+        let ty = entry.ty.0 as usize;
+        if ty < NUM_MEMORY_TYPES {
+            pages_per_type[ty] += entry.page_count;
+        } else {
+            pages_unknown += entry.page_count;
+        }
+        num_entries += 1;
+    }
+
+    debug!("===== Zusammenfassung ({} Einträge) =====", num_entries);
+
+    let mut total_ram_pages = 0u64;
+    for (ty, &pages) in pages_per_type.iter().enumerate() {
+        if pages == 0 {
+            continue;
+        }
+
+        let memory_type = MemoryType(ty as u32);
+        // 1 Seite = 4 KiB, also 256 Seiten = 1 MiB
+        debug!("{:>8} Seiten = {:>6} KiB = {:>4} MiB  {:?}",
+               pages, pages * 4, pages / 256, memory_type);
+
+        // MMIO-Bereiche sind kein RAM und zählen nicht zum eingestellten Speicher
+        if memory_type != MemoryType::MMIO && memory_type != MemoryType::MMIO_PORT_SPACE {
+            total_ram_pages += pages;
+        }
+    }
+    if pages_unknown > 0 {
+        debug!("{:>8} Seiten  (unbekannte/OEM-Typen)", pages_unknown);
+        total_ram_pages += pages_unknown;
+    }
+
+    debug!("Summe aller Einträge ohne MMIO: {} Seiten = {} MiB",
+           total_ram_pages, total_ram_pages / 256);
+    debug!("Kernel-Ende (kernel_end): 0x{:x}", kernel_end() as u64);
 }
 
 #[panic_handler]

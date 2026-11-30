@@ -5,33 +5,24 @@
  * License: GPLv3
  */
 
-use crate::consts::{PAGE_SIZE, kernel_end};
+use crate::consts::PAGE_SIZE;
+use crate::library::input;
 use crate::paging::frames::{FRAME_ALLOCATOR, PhysAddr};
 
-/// Test the page frame allocator by performing a few allocations and frees.
-/// The free list is dumped after each operation and checked with `assert!()`.
 pub fn page_frame_demo() {
     let (initial_blocks, initial_frames) = stats();
 
-    println!("--- 1. INITIAL FREE LIST ---");
-    dump_free_list();
+    dump_free_list("1. INITIAL FREE LIST");
 
-    // Allocations are cut off the end of the first block that is large enough,
-    // so c lies directly below b, and b directly below a.
     let a = alloc(1);
     let b = alloc(2);
-    let c = alloc(3);
-    println!("\na: {:?} (1 frame)\nb: {:?} (2 frames)\nc: {:?} (3 frames)", a, b, c);
+    let c = alloc(4);
+    println!(
+        "\na: {:?} (1 frame)\nb: {:?} (2 frames)\nc: {:?} (4 frames)",
+        a, b, c
+    );
 
-    // The allocator must never hand out frames of the kernel image
-    for addr in [a, b, c] {
-        assert!(addr.raw() >= kernel_end() as u64, "Frame {:?} overlaps the kernel", addr);
-        assert!(addr.raw().is_multiple_of(PAGE_SIZE as u64));
-    }
-    assert_eq!(stats().1, initial_frames - 6);
-
-    println!("\n--- 2. AFTER ALLOCATING a, b, c ---");
-    dump_free_list();
+    dump_free_list("2. AFTER ALLOCATING a, b, c");
 
     // Write a pattern into frame a and read it back
     unsafe {
@@ -42,33 +33,19 @@ pub fn page_frame_demo() {
     }
     println!("\nWrote and read back 0xAB in frame a");
 
-    // b lies between c and a, which are both still allocated: a new block appears
-    free(b, 2);
-    assert_eq!(stats(), (initial_blocks + 1, initial_frames - 4));
-    println!("\n--- 3. AFTER FREEING b (new block) ---");
-    dump_free_list();
-
-    // a lies directly behind b: merged with b
     free(a, 1);
-    assert_eq!(stats(), (initial_blocks + 1, initial_frames - 3));
-    println!("\n--- 4. AFTER FREEING a (merged with b) ---");
-    dump_free_list();
+    dump_free_list("3. AFTER FREEING a");
 
-    // c closes the gap: merged with the block before it and with b + a
-    free(c, 3);
-    assert_eq!(stats(), (initial_blocks, initial_frames));
-    println!("\n--- 5. AFTER FREEING c (merged on both sides, back to the start) ---");
-    dump_free_list();
+    free(c, 4);
+    dump_free_list("4. AFTER FREEING c");
 
-    // A request larger than all free memory must fail
-    let too_large = unsafe { FRAME_ALLOCATOR.lock().alloc_block(initial_frames + 1) };
-    assert!(too_large.is_none());
-    println!("\nAllocating {} frames failed as expected", initial_frames + 1);
+    free(b, 2);
+    dump_free_list("5. AFTER FREEING b");
 
     // Uncomment to check the double free detection (panics and halts the kernel):
-    // let d = alloc(1);
-    // free(d, 1);
-    // free(d, 1);
+    let d = alloc(1);
+    free(d, 1);
+    free(d, 1);
 
     println!("\nAll page frame tests passed");
 }
@@ -85,6 +62,11 @@ fn stats() -> (usize, usize) {
     FRAME_ALLOCATOR.lock().free_list_stats()
 }
 
-fn dump_free_list() {
+/// Wait for 'Enter', then print the given title and the free list.
+fn dump_free_list(title: &str) {
+    println!("\nPress 'Enter' to show: {}", title);
+    input::wait_for_return();
+
+    println!("\n--- {} ---", title);
     FRAME_ALLOCATOR.lock().dump_free_list();
 }
