@@ -6,11 +6,10 @@ use log::{info, warn};
 use crate::device::cpu::IoPort;
 use crate::device::pci::{pci_bus, Command};
 use crate::device::pic::{Irq, PIC};
-use crate::interrupt::dispatcher::{IntVectors, InterruptVector};
+use crate::interrupt::dispatcher::{IntVectors};
 use crate::interrupt::isr::ISR;
 use crate::library::once::Once;
 use crate::library::spinlock::Spinlock;
-use crate::panic;
 
 // ============================================================================
 // Constants & Registers
@@ -444,7 +443,7 @@ struct Rtl8139ISR;
 
 impl ISR for Rtl8139ISR {
     fn trigger(&self) {
-        let mut rtl8139 = RTL8139.get().unwrap();
+        let rtl8139 = RTL8139.get().unwrap();
 
         let status = rtl8139.read_interrupt_status();
         let flags = InterruptReg::from_bits_truncate(status);

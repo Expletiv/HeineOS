@@ -1,6 +1,6 @@
+use crate::allocator::global::align_up;
 use core::ffi::c_void;
 use core::ptr;
-use crate::allocator::global::align_up;
 
 unsafe extern "C" {
     /// A symbol defined in the linker script, marking the start of the kernel data segment.
@@ -38,3 +38,8 @@ pub const HEAP_SIZE: usize = 16 * 1024 * 1024;
 
 /// Stack size for coroutines and threads in bytes (512 KiB).
 pub const STACK_SIZE: usize = 512 * 1024;
+
+/// Start address of the user stack in virtual memory (64 TiB)
+pub const USER_STACK_VIRT_START: usize = 0x4000_0000_0000;
+/// End address of the user stack in virtual memory
+pub const USER_STACK_VIRT_END: usize = USER_STACK_VIRT_START + STACK_SIZE;

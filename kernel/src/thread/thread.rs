@@ -6,10 +6,12 @@
  * License: GPLv3
  */
 
-use crate::consts::{STACK_SIZE};
+use crate::consts::STACK_SIZE;
 use crate::device::cpu;
+use crate::paging::pages::{self, PageTable};
 use crate::syscall::user_api::usr_thread_exit;
 use crate::thread::scheduler::scheduler;
+use alloc::alloc::Allocator;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
@@ -60,6 +62,7 @@ unsafe extern "C" fn thread_switch(
     current_stack_ptr: *mut usize,
     next_stack: usize,
     next_stack_end: usize,
+    next_pml4: usize,
 ) {
     naked_asm!(
         "push r8",
@@ -126,6 +129,7 @@ unsafe extern "C" fn thread_user_start(stack_ptr: usize) {
 pub struct Thread {
     id: usize,
     is_kernel_thread: bool,
+    pml4_table: &'static PageTable,
     kernel_stack: Vec<u64>, // Memory for the kernel stack
     user_stack: Vec<u64>,   // Memory for the user stack
     stack_ptr: usize,       // Pointer on the stack to the saved context
@@ -136,7 +140,9 @@ impl Thread {
     pub fn new_user_thread(entry: fn()) -> Box<Thread> {
         let mut thread = Self::new_kernel_thread(entry);
         thread.is_kernel_thread = false;
-        thread.user_stack.extend(core::iter::repeat_n(0, STACK_SIZE / 8));
+        thread
+            .user_stack
+            .extend(core::iter::repeat_n(0, STACK_SIZE / 8));
         thread
     }
 
@@ -190,6 +196,7 @@ impl Thread {
         let mut thread = Box::new(Thread {
             id: next_id(),
             is_kernel_thread: true,
+            pml4_table: pages::kernel_page_tables(),
             kernel_stack,
             user_stack,
             stack_ptr,
@@ -215,7 +222,12 @@ impl Thread {
     pub unsafe fn switch(current: *mut Thread, next: *mut Thread) {
         unsafe {
             let next_stack_end = Thread::get_top_of_stack(&(*next).kernel_stack) as usize;
-            thread_switch(&mut (*current).stack_ptr, (*next).stack_ptr, next_stack_end);
+            thread_switch(
+                &mut (*current).stack_ptr,
+                (*next).stack_ptr,
+                next_stack_end,
+                (*next).pml4_table.as_phys_addr().raw() as usize,
+            );
         }
     }
 
@@ -277,7 +289,7 @@ impl Thread {
     }
 
     /// Get a pointer to the top of the given stack.
-    fn get_top_of_stack(stack: &[u64]) -> *const u64 {
+    fn get_top_of_stack<A: Allocator>(stack: &Vec<u64, A>) -> *const u64 {
         unsafe { ptr::from_ref(&stack[stack.len() - 1]).offset(1) }
     }
 }

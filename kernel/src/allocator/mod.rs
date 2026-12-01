@@ -1,3 +1,4 @@
-pub mod global;
 mod bump;
+pub mod global;
 mod list;
+pub mod noop;

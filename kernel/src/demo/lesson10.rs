@@ -43,9 +43,9 @@ pub fn page_frame_demo() {
     dump_free_list("5. AFTER FREEING b");
 
     // Uncomment to check the double free detection (panics and halts the kernel):
-    let d = alloc(1);
-    free(d, 1);
-    free(d, 1);
+    // let d = alloc(1);
+    // free(d, 1);
+    // free(d, 1);
 
     println!("\nAll page frame tests passed");
 }

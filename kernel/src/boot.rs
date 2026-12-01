@@ -9,6 +9,7 @@
 #![feature(abi_x86_interrupt)]
 #![feature(unsafe_cell_access)]
 #![feature(c_size_t)]
+#![feature(allocator_api)]
 // Silence compiler warnings.
 // This is done to avoid overwhelming compiler output when building the OS at the beginning.
 // As you move on with the course, the warnings for unused functions or parameters will become less relevant,
@@ -28,7 +29,7 @@ use crate::filesystem::tarfs;
 use crate::interrupt::dispatcher;
 use crate::logger::Logger;
 use crate::paging::frames::{FRAME_ALLOCATOR, PhysAddr};
-use crate::paging::pages::setup_initial_paging;
+use crate::paging::pages;
 use log::{debug, error, info};
 use uefi::boot::MemoryType;
 use uefi::mem::memory_map::{MemoryMap, MemoryMapOwned};
@@ -100,11 +101,15 @@ pub extern "C" fn main(multiboot_magic: u32, multiboot: &multiboot::BootInfo) ->
         load_gdt();
     }
 
-    // Temp solution: setup paging so user threads can access (all) pages
-    setup_initial_paging();
-
-    dump_memory_map(&memory_map);
+    // dump_memory_map(&memory_map);
     init_physical_memory_allocator(&memory_map);
+    adjust_max_physical_address(&memory_map);
+
+    let pml4 = pages::kernel_page_tables();
+    unsafe {
+        pages::map_framebuffer(pml4);
+        pages::write_cr3(pml4);
+    };
 
     info!("Kernel initialized successfully!");
 
@@ -145,6 +150,8 @@ pub extern "C" fn main(multiboot_magic: u32, multiboot: &multiboot::BootInfo) ->
 
     info!("Initializing RTL8139");
     rtl8139::plugin();
+
+    pages::plugin();
 
     info!("Enabling interrupts");
     cpu::enable_int();
@@ -283,9 +290,11 @@ fn dump_memory_map(memory_map: &MemoryMapOwned) {
 
     for entry in memory_map.entries() {
         let end = entry.phys_start + entry.page_count * PAGE_SIZE as u64;
-         
-         debug!("0x{:016x} - 0x{:016x} {:>8}  {:?}",
-               entry.phys_start, end, entry.page_count, entry.ty);
+
+        debug!(
+            "0x{:016x} - 0x{:016x} {:>8}  {:?}",
+            entry.phys_start, end, entry.page_count, entry.ty
+        );
 
         let ty = entry.ty.0 as usize;
         if ty < NUM_MEMORY_TYPES {
@@ -306,8 +315,13 @@ fn dump_memory_map(memory_map: &MemoryMapOwned) {
 
         let memory_type = MemoryType(ty as u32);
         // 1 Seite = 4 KiB, also 256 Seiten = 1 MiB
-        debug!("{:>8} Seiten = {:>6} KiB = {:>4} MiB  {:?}",
-               pages, pages * 4, pages / 256, memory_type);
+        debug!(
+            "{:>8} Seiten = {:>6} KiB = {:>4} MiB  {:?}",
+            pages,
+            pages * 4,
+            pages / 256,
+            memory_type
+        );
 
         // MMIO-Bereiche sind kein RAM und zählen nicht zum eingestellten Speicher
         if memory_type != MemoryType::MMIO && memory_type != MemoryType::MMIO_PORT_SPACE {
@@ -319,9 +333,33 @@ fn dump_memory_map(memory_map: &MemoryMapOwned) {
         total_ram_pages += pages_unknown;
     }
 
-    debug!("Summe aller Einträge ohne MMIO: {} Seiten = {} MiB",
-           total_ram_pages, total_ram_pages / 256);
+    debug!(
+        "Summe aller Einträge ohne MMIO: {} Seiten = {} MiB",
+        total_ram_pages,
+        total_ram_pages / 256
+    );
     debug!("Kernel-Ende (kernel_end): 0x{:x}", kernel_end() as u64);
+}
+
+/// There might be memory beyond free RAM, e.g. LOAD_DATA (multiboot info and initrd)
+/// We need to adjust `max_phys_addr` in the allocator so kernel mapping includes everything
+fn adjust_max_physical_address(memory_map: &MemoryMapOwned) {
+    let mut allocator = FRAME_ALLOCATOR.lock();
+
+    // Map all RAM, not only free RAM: multiboot info and initrd live in LOADER_DATA
+    let ram_end = memory_map
+        .entries()
+        .filter(|e| {
+            e.ty != MemoryType::MMIO
+                && e.ty != MemoryType::MMIO_PORT_SPACE
+                && e.ty != MemoryType::RESERVED
+        })
+        .map(|e| e.phys_start + e.page_count * PAGE_SIZE as u64)
+        .max()
+        .unwrap_or(0);
+    allocator.extend_max_phys_addr(PhysAddr::new(ram_end));
+
+    info!("maxphys-addr = {:?}", allocator.max_phys_addr());
 }
 
 #[panic_handler]

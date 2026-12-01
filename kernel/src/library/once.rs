@@ -30,7 +30,7 @@ impl<T> Once<T> {
     pub const fn new() -> Self {
         Once {
             initialized: AtomicBool::new(false),
-            value: UnsafeCell::new(MaybeUninit::uninit())
+            value: UnsafeCell::new(MaybeUninit::uninit()),
         }
     }
 
@@ -38,21 +38,35 @@ impl<T> Once<T> {
         // Check if the value has been initialized
         match self.initialized.load(Ordering::Acquire) {
             true => unsafe { Some(self.value.as_ref_unchecked().assume_init_ref()) },
-            false => None // Value is not initialized yet
+            false => None, // Value is not initialized yet
         }
     }
 
-    pub fn init<F>(&self, init: F) -> &T where F: FnOnce() -> T {
+    pub fn init<F>(&self, init: F) -> &T
+    where
+        F: FnOnce() -> T,
+    {
         // Set the initialized flag to true atomically using `swap()`.
         // This returns the previous value, so we can check if it was already initialized.
         // If the previous value was false, we proceed with initialization.
         if !self.initialized.swap(true, Ordering::Acquire) {
             // Previous value of `initialized` was false, so this is the first time `init()` is called.
             // We can safely initialize the value now.
-            unsafe { self.value.get().write(MaybeUninit::new(init())); }
+            unsafe {
+                self.value.get().write(MaybeUninit::new(init()));
+            }
         }
 
         // Return a reference to the initialized value.
         unsafe { self.value.as_ref_unchecked().assume_init_ref() }
+    }
+
+    #[allow(clippy::mut_from_ref)] 
+    pub unsafe fn get_mut(&self) -> Option<&mut T> {
+        // Check if the value has been initialized
+        match self.initialized.load(Ordering::Acquire) {
+            true => unsafe { Some(self.value.as_mut_unchecked().assume_init_mut()) },
+            false => None, // Value is not initialized yet
+        }
     }
 }

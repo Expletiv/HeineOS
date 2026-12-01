@@ -5,8 +5,7 @@
  *         Fabian Ruhland, Heinrich Heine University Duesseldorf, 2026-01-07
  * License: GPLv3
  */
-use core::cmp::max;
-use crate::device::{font_8x8};
+use crate::device::font_8x8;
 use crate::library::bitmap::Bitmap;
 use crate::multiboot;
 
@@ -57,8 +56,18 @@ impl Framebuffer {
     /// This function is unsafe because the caller must ensure that the provided
     /// buffer pointer is valid and points to a memory region large enough to hold
     /// the framebuffer data.
-    pub const unsafe fn new(width: usize, height: usize, pitch: usize, address: u64) -> Framebuffer {
-        Framebuffer { width, height, pitch, address }
+    pub const unsafe fn new(
+        width: usize,
+        height: usize,
+        pitch: usize,
+        address: u64,
+    ) -> Framebuffer {
+        Framebuffer {
+            width,
+            height,
+            pitch,
+            address,
+        }
     }
 
     /// Create a Framebuffer from multiboot framebuffer information.
@@ -77,7 +86,7 @@ impl Framebuffer {
                         address: info.address,
                     })
                 }
-            },
+            }
             _ => None,
         }
     }
@@ -95,7 +104,9 @@ impl Framebuffer {
     /// Clear the framebuffer by filling it with black pixels.
     pub fn clear(&mut self) {
         let buffer = self.address as *mut u8;
-        unsafe { buffer.write_bytes(0, self.pitch * self.height); }
+        unsafe {
+            buffer.write_bytes(0, self.pitch * self.height);
+        }
     }
 
     /// Draw a pixel at the specified (x, y) coordinates with the given color.
@@ -103,7 +114,9 @@ impl Framebuffer {
     /// and omits drawing if the coordinates are out of bounds.
     pub fn draw_pixel(&mut self, x: usize, y: usize, color: u32) {
         if x < self.width && y < self.height {
-            unsafe { self.draw_pixel_unchecked(x, y, color); }
+            unsafe {
+                self.draw_pixel_unchecked(x, y, color);
+            }
         }
     }
 
@@ -115,7 +128,9 @@ impl Framebuffer {
         let offset = y * self.pitch + x * 4;
 
         let buffer = self.address as *mut u8;
-        unsafe { buffer.add(offset).cast::<u32>().write_volatile(color); }
+        unsafe {
+            buffer.add(offset).cast::<u32>().write_volatile(color);
+        }
     }
 
     #[cfg(not(feature = "unifont"))]
@@ -131,7 +146,7 @@ impl Framebuffer {
     /// Draw a single character at the specified (x, y) coordinates with the given foreground and background colors.
     /// If the character does not fit fully within the framebuffer, it is not drawn.
     pub fn draw_char(&mut self, c: char, x: usize, y: usize, fg_color: u32, bg_color: u32) {
-        let char_width  = CHAR_WIDTH;
+        let char_width = CHAR_WIDTH;
         let char_height = CHAR_HEIGHT;
         if x + char_width > self.width || y + char_height > self.height {
             return;
@@ -158,10 +173,14 @@ impl Framebuffer {
                 for bit in (0..8).rev() {
                     if ((1 << bit) & char_pixels[pixel_index]) == 0 {
                         // Safe because we already checked bounds above
-                        unsafe { self.draw_pixel_unchecked(x, y, bg_color); }
+                        unsafe {
+                            self.draw_pixel_unchecked(x, y, bg_color);
+                        }
                     } else {
                         // Safe because we already checked bounds above
-                        unsafe { self.draw_pixel_unchecked(x, y, fg_color); }
+                        unsafe {
+                            self.draw_pixel_unchecked(x, y, fg_color);
+                        }
                     }
 
                     x += 1;
@@ -236,13 +255,19 @@ impl Framebuffer {
                 let pixel = pixel_data[bmp_row * bmp_width + col];
 
                 unsafe {
-                    self.draw_pixel_unchecked(
-                        x + col,
-                        y + row,
-                        pixel,
-                    );
+                    self.draw_pixel_unchecked(x + col, y + row, pixel);
                 }
             }
         }
+    }
+
+    /// Get the memory address of the framebuffer.
+    pub fn address(&self) -> u64 {
+        self.address
+    }
+
+    /// Get the size of the framebuffer in bytes.
+    pub fn size_in_bytes(&self) -> usize {
+        self.pitch * self.height
     }
 }

@@ -129,6 +129,7 @@ impl PfListNode {
 /// Memory blocks are always aligned to PAGE_SIZE (4096 bytes).
 pub struct PfListAllocator {
     head: PfListNode,
+    max_addr: PhysAddr,
 }
 
 impl PfListAllocator {
@@ -136,6 +137,20 @@ impl PfListAllocator {
     pub const fn new() -> PfListAllocator {
         PfListAllocator {
             head: PfListNode::new(0),
+            max_addr: PhysAddr(0),
+        }
+    }
+
+    /// Get the maximum physical address ever inserted into the allocator via `free_block()`.
+    /// It's the first address after the highest frame.
+    pub fn max_phys_addr(&self) -> PhysAddr {
+        self.max_addr
+    }
+
+    /// Raise the upper bound of `max_phys_addr` (e.g. to cover LOADER_DATA regions holding multiboot info and initrd).
+    pub fn extend_max_phys_addr(&mut self, addr: PhysAddr) {
+        if addr > self.max_addr {
+            self.max_addr = addr;
         }
     }
 
@@ -194,6 +209,7 @@ impl PfListAllocator {
     pub unsafe fn free_block(&mut self, addr: PhysAddr, num_frames: usize) {
         assert!(addr.raw().is_multiple_of(PAGE_SIZE as u64));
 
+        self.extend_max_phys_addr(PhysAddr::new(addr.raw() + (num_frames * PAGE_SIZE) as u64));
         self.add_free_block(addr.raw() as usize, num_frames * PAGE_SIZE);
     }
 
@@ -267,7 +283,12 @@ impl PfListAllocator {
         let mut current = &self.head;
 
         while let Some(ref block) = current.next {
-            println!("  {:?} - {:?} ({} frames)", block.start_addr(), block.end_addr(), block.size / PAGE_SIZE);
+            println!(
+                "  {:?} - {:?} ({} frames)",
+                block.start_addr(),
+                block.end_addr(),
+                block.size / PAGE_SIZE
+            );
 
             current = block;
         }
