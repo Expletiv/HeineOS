@@ -6,9 +6,10 @@
  * License: GPLv3
  */
 
+use crate::allocator::noop::NoOpAllocator;
 use crate::consts::STACK_SIZE;
 use crate::device::cpu;
-use crate::paging::pages::{self, PageTable};
+use crate::paging::pages::{self, PageTable, write_cr3};
 use crate::syscall::user_api::usr_thread_exit;
 use crate::thread::scheduler::scheduler;
 use alloc::alloc::Allocator;
@@ -85,6 +86,7 @@ unsafe extern "C" fn thread_switch(
         // Before setting rsp: set rsp0 in the TSS
         // The function expects rsp0 in rdi
         "mov rdi, rdx", // Move next_stack_end into rdi
+        "mov cr3, rcx", // Load address space of the next thread
         "call tss_set_rsp0",
         "mov rsp, rsi", // Switch to the next stack
         // Unlock the scheduler here to prevent deadlocks
@@ -130,9 +132,9 @@ pub struct Thread {
     id: usize,
     is_kernel_thread: bool,
     pml4_table: &'static PageTable,
-    kernel_stack: Vec<u64>, // Memory for the kernel stack
-    user_stack: Vec<u64>,   // Memory for the user stack
-    stack_ptr: usize,       // Pointer on the stack to the saved context
+    kernel_stack: Vec<u64>,                      // Memory for the kernel stack
+    user_stack: Option<Vec<u64, NoOpAllocator>>, // Memory for the user stack
+    stack_ptr: usize,                            // Pointer on the stack to the saved context
     entry: fn(),
 }
 
@@ -140,9 +142,14 @@ impl Thread {
     pub fn new_user_thread(entry: fn()) -> Box<Thread> {
         let mut thread = Self::new_kernel_thread(entry);
         thread.is_kernel_thread = false;
-        thread
-            .user_stack
-            .extend(core::iter::repeat_n(0, STACK_SIZE / 8));
+
+        let pml4_table = pages::create_user_mapping();
+        let user_stack = unsafe {
+            pages::map_user_stack(pml4_table)
+        };
+        thread.user_stack = Some(user_stack);
+        thread.pml4_table = pml4_table;
+
         thread
     }
 
@@ -153,9 +160,8 @@ impl Thread {
 
         // Segment Selector (SS): GDT index = 4, RPL = 3
         self.kernel_stack[offset] = (4 << 3) | 3;
-
         // RSP -> Top of user stack
-        let mut rsp = Self::get_top_of_stack(&self.user_stack) as u64;
+        let mut rsp = Self::get_top_of_stack(self.user_stack.as_ref().unwrap()) as u64;
         // Ensure that rsp % 16 == 8 when kickoff_user_thread is entered
         // iretq does not push a return address, so we ensure it here
         rsp &= !0xf; // clear the lowest 4 bits
@@ -187,18 +193,18 @@ impl Thread {
         let mut kernel_stack = Vec::<u64>::with_capacity(STACK_SIZE / 8);
         kernel_stack.extend(core::iter::repeat_n(0, kernel_stack.capacity()));
 
-        let user_stack = Vec::<u64>::new();
-
         // Set the stack pointer to the top of the stack
         let stack_ptr = ptr::from_ref(&kernel_stack[kernel_stack.capacity() - 1]) as usize;
+
+        let pml4_table = pages::kernel_page_tables();
 
         // Create a new thread object
         let mut thread = Box::new(Thread {
             id: next_id(),
             is_kernel_thread: true,
-            pml4_table: pages::kernel_page_tables(),
+            pml4_table,
             kernel_stack,
-            user_stack,
+            user_stack: None,
             stack_ptr,
             entry,
         });
@@ -213,6 +219,7 @@ impl Thread {
     /// The scheduler does further thread switching via `switch()`.
     pub fn start(&mut self) {
         unsafe {
+            write_cr3(self.pml4_table);
             thread_start(self.stack_ptr);
         }
     }

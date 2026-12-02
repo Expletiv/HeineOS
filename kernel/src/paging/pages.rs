@@ -250,7 +250,7 @@ pub unsafe fn write_cr3(pml4: &PageTable) {
 /// CAUTION: This only maps real physical memory. Device memory like the framebuffer must be mapped manually afterward.
 pub fn create_kernel_mapping() -> &'static mut PageTable {
     let max_phys_addr = FRAME_ALLOCATOR.lock().max_phys_addr();
-    let num_pages = (max_phys_addr.raw() as usize + PAGE_SIZE - 1) / PAGE_SIZE;
+    let num_pages = (max_phys_addr.raw() as usize).div_ceil(PAGE_SIZE);
 
     let pml4 = PageTable::new().expect("Failed to allocate frame for PML4!");
     // Do not map the first page due to null pointer bugs
@@ -259,10 +259,19 @@ pub fn create_kernel_mapping() -> &'static mut PageTable {
     pml4
 }
 
+/// Create a new Page Map Level 4 (PML4) and initialize it with a mapping of the full physical memory.
+/// Copies all the entries of the kernel page table (which has to be initialized first)
+pub fn create_user_mapping() -> &'static mut PageTable {
+    let pml4 = PageTable::new().expect("failed to allocate frame for PML4");
+    pml4.entries.copy_from_slice(&kernel_page_tables().entries);
+
+    pml4
+}
+
 /// Create an identity (1:1) mapping for the framebuffer in the given virtual address space.
 pub unsafe fn map_framebuffer(pml4_table: &mut PageTable) {
     let framebuffer = framebuffer().lock();
-    let num_pages = (framebuffer.size_in_bytes() + PAGE_SIZE - 1) / PAGE_SIZE;
+    let num_pages = framebuffer.size_in_bytes().div_ceil(PAGE_SIZE);
 
     pml4_table.map(framebuffer.address(), num_pages, 4, true, true);
 }
@@ -273,7 +282,8 @@ pub unsafe fn map_framebuffer(pml4_table: &mut PageTable) {
 pub unsafe fn map_user_stack(pml4_table: &mut PageTable) -> Vec<u64, NoOpAllocator> {
     let stack_size = STACK_SIZE / size_of::<u64>();
 
-    todo!("pages::map_user_stack() is not fully implemented yet!");
+    let num_pages = STACK_SIZE.div_ceil(PAGE_SIZE);
+    pml4_table.map(USER_STACK_VIRT_START as u64, num_pages, 4, false, false);
 
     unsafe {
         Vec::<u64, NoOpAllocator>::from_raw_parts_in(
