@@ -16,9 +16,9 @@
  *         Fabian Ruhland, Heinrich Heine University Duesseldorf, 2026-01-13
  */
 
-use alloc::alloc::Layout;
 use crate::allocator::list::LinkedListAllocator;
-use crate::library::spinlock::{Spinlock, SpinlockGuard};
+use alloc::alloc::Layout;
+use usrlib::spinlock::{Spinlock, SpinlockGuard};
 
 #[global_allocator]
 /// Global heap allocator instance, used by the Rust compiler for dynamic memory allocation.
@@ -43,16 +43,12 @@ pub fn init_allocator(heap_start: usize, heap_size: usize) {
 
 /// Allocates memory from the heap. Compiler generates code calling this function.
 pub fn alloc(layout: Layout) -> *mut u8 {
-    unsafe {
-        ALLOCATOR.lock().alloc(layout)
-    }
+    unsafe { ALLOCATOR.lock().alloc(layout) }
 }
 
 /// Deallocates memory from the heap. Compiler generates code calling this function.
 pub fn dealloc(ptr: *mut u8, layout: Layout) {
-    unsafe {
-        ALLOCATOR.lock().dealloc(ptr, layout)
-    }
+    unsafe { ALLOCATOR.lock().dealloc(ptr, layout) }
 }
 
 /// Dump heap free list. Must be called by own program.

@@ -8,10 +8,10 @@
 
 use crate::device::framebuffer;
 use crate::device::framebuffer::Framebuffer;
-use crate::library::once::Once;
-use crate::library::spinlock::Spinlock;
 use core::fmt;
 use core::fmt::Write;
+use usrlib::once::Once;
+use usrlib::spinlock::Spinlock;
 
 /// Global terminal instance protected by a spinlock.
 /// This instance is initialized once during kernel startup.
@@ -100,8 +100,8 @@ impl Terminal {
     /// Set the cursor position to the given position.
     /// If the position is out of bounds, it is clamped to the terminal size.
     pub fn set_pos(&mut self, col: usize, row: usize) {
-        let col = col.min(self.cols - 1).max(0);
-        let row = row.min(self.rows - 1).max(0);
+        let col = col.min(self.cols - 1);
+        let row = row.min(self.rows - 1);
 
         self.pos = (col, row);
     }

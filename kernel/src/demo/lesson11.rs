@@ -5,10 +5,10 @@
  */
 
 use crate::device::terminal::terminal;
-use crate::syscall::user_api::{usr_thread_get_id, usr_thread_yield};
 use crate::thread::scheduler::scheduler;
 use crate::thread::thread::Thread;
 use core::ptr;
+use usrlib::user_api::{usr_thread_get_id, usr_thread_yield};
 
 /// Start three user threads, each incrementing a counter and printing it to the terminal.
 pub fn paging_demo() {

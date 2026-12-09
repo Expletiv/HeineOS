@@ -104,7 +104,9 @@ impl LinkedListAllocator {
 
             // merge the new node with the next node
             if new_node.end_addr() == next.start_addr() {
-                Self::merge_blocks(new_node, next);
+                unsafe {
+                    Self::merge_blocks(new_node, next);
+                }
                 break;
             }
 
@@ -114,7 +116,9 @@ impl LinkedListAllocator {
 
         // Insert the new node after current or merge it with current (only if current != head)
         if current.size > 0 && current.end_addr() == new_node.start_addr() {
-            Self::merge_blocks(current, new_node);
+            unsafe {
+                Self::merge_blocks(current, new_node);
+            }
         } else {
             current.next = Some(new_node);
         }

@@ -152,7 +152,7 @@ impl Framebuffer {
             return;
         }
 
-        let width_byte = (char_width + 7) / 8;
+        let width_byte = char_width.div_ceil(8);
 
         #[cfg(not(feature = "unifont"))]
         let char_pixels = Framebuffer::get_char_pixels(c);
@@ -163,9 +163,7 @@ impl Framebuffer {
             return;
         };
 
-        let mut pixel_index = 0;
-
-        for y_offset in 0..char_height {
+        for (pixel_index, y_offset) in (0..char_height).enumerate() {
             let mut x = x;
             let y = y + y_offset;
 
@@ -186,8 +184,6 @@ impl Framebuffer {
                     x += 1;
                 }
             }
-
-            pixel_index += 1;
         }
     }
 

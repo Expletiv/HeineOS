@@ -6,11 +6,10 @@
  */
 
 use alloc::collections::BTreeMap;
-use core::cmp::min;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use tar_no_std::{ArchiveEntry, TarArchiveRef};
-use crate::library::once::Once;
-use crate::library::spinlock::Spinlock;
+use usrlib::once::Once;
+use usrlib::spinlock::Spinlock;
 
 /// Global TarFs filesystem instance.
 /// This instance is initialized once during kernel startup with a tar archive reference.
@@ -52,7 +51,7 @@ pub enum FsError {
     /// The provided file handle is invalid (e.g. not opened or already closed).
     InvalidHandle,
     /// The file has reached the end and no more data can be read.
-    EndOfFile
+    EndOfFile,
 }
 
 /// Modes for seeking within a file, specifying the reference point for the offset.
@@ -62,7 +61,7 @@ pub enum SeekMode {
     /// Seek from the current position in the file.
     Current,
     /// Seek from the end of the file.
-    End
+    End,
 }
 
 /// An open file in the TarFs filesystem, containing the archive entry and the current read position.
@@ -81,7 +80,7 @@ impl TarFs {
         TarFs {
             archive,
             open_handles: Spinlock::new(BTreeMap::new()),
-            next_handle: AtomicUsize::new(0)
+            next_handle: AtomicUsize::new(0),
         }
     }
 
@@ -108,10 +107,13 @@ impl TarFs {
             // Create a handle
             let handle = FileHandle(self.next_handle_id());
 
-            self.open_handles.lock().insert(handle, OpenFile {
-                data: entry,
-                position: 0
-            });
+            self.open_handles.lock().insert(
+                handle,
+                OpenFile {
+                    data: entry,
+                    position: 0,
+                },
+            );
 
             return Ok(handle);
         }
@@ -140,9 +142,8 @@ impl TarFs {
 
         let bytes_to_read = (data_len - open_file.position).min(buffer.len());
 
-        buffer[..bytes_to_read].copy_from_slice(
-            &data[open_file.position..open_file.position + bytes_to_read]
-        );
+        buffer[..bytes_to_read]
+            .copy_from_slice(&data[open_file.position..open_file.position + bytes_to_read]);
 
         open_file.position += bytes_to_read;
 
@@ -154,8 +155,13 @@ impl TarFs {
     /// Negative offsets are allowed. The resulting position is clamped to the valid range of the file (0 to file size).
     /// The function returns the new position within the file after seeking.
     /// If the provided file handle is invalid, an `FsError::InvalidHandle` error is returned.
-    pub fn seek(&self, handle: FileHandle, offset: isize, mode: SeekMode) -> Result<usize, FsError> {
-       let mut handles = self.open_handles.lock();
+    pub fn seek(
+        &self,
+        handle: FileHandle,
+        offset: isize,
+        mode: SeekMode,
+    ) -> Result<usize, FsError> {
+        let mut handles = self.open_handles.lock();
 
         let open_file = handles.get_mut(&handle).ok_or(FsError::InvalidHandle)?;
 
@@ -173,7 +179,7 @@ impl TarFs {
 
         Ok(clamped_position)
     }
-    
+
     /// Get the size of an opened file in bytes.
     /// If the provided file handle is invalid, an `FsError::InvalidHandle` error is returned.
     pub fn size(&self, handle: FileHandle) -> Result<usize, FsError> {

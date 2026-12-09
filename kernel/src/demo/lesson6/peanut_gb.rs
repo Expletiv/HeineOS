@@ -5,17 +5,17 @@
  * Author: Fabian Ruhland, Heinrich Heine University Duesseldorf, 2026-04-01
  * License: GPLv3
  */
-use alloc::vec;
-use alloc::vec::Vec;
-use core::ffi::{c_char, c_int, c_size_t, c_void, CStr};
-use log::{error, info};
-use crate::device::key::{KeyEventQueue, Scancode};
 use crate::device::keyboard::keyboard_buffer;
 use crate::device::pit;
 use crate::device::pit::system_time;
 use crate::device::terminal::{framebuffer, terminal};
 use crate::filesystem::tarfs::filesystem;
-use crate::library::once::Once;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::ffi::{c_char, c_int, c_size_t, c_void};
+use log::error;
+use usrlib::key::Scancode;
+use usrlib::once::Once;
 
 unsafe extern "C" {
     /// Get the size of the `gb_s` structure (implemented in `peanut-gb.c`).
@@ -35,12 +35,14 @@ unsafe extern "C" {
     /// The `priv_data` parameter can be used to pass additional data to the emulator,
     /// but is currently unused in this implementation.
     /// The other parameters are function pointers and crucial for the emulator to function.
-    fn gb_init(gb: *mut c_void,
-               gb_rom_read: unsafe extern "C" fn(*mut c_void, u32) -> u8,
-               gb_cart_ram_read: unsafe extern "C" fn(*mut c_void, u32) -> u8,
-               gb_cart_ram_write: unsafe extern "C" fn(*mut c_void, u32, u8),
-               gb_error: unsafe extern "C" fn(*mut c_void, i32, u16),
-               priv_data: *const c_void) -> c_int;
+    fn gb_init(
+        gb: *mut c_void,
+        gb_rom_read: unsafe extern "C" fn(*mut c_void, u32) -> u8,
+        gb_cart_ram_read: unsafe extern "C" fn(*mut c_void, u32) -> u8,
+        gb_cart_ram_write: unsafe extern "C" fn(*mut c_void, u32, u8),
+        gb_error: unsafe extern "C" fn(*mut c_void, i32, u16),
+        priv_data: *const c_void,
+    ) -> c_int;
 
     /// Initialize the LCD of the PeanutGB emulator.
     /// This function must be called after the emulator has been initialized.
@@ -95,7 +97,7 @@ impl TryFrom<c_int> for GbError {
             1 => Ok(GbError::InvalidOpcode),
             2 => Ok(GbError::InvalidRead),
             3 => Ok(GbError::InvalidWrite),
-            _ => Err(())
+            _ => Err(()),
         }
     }
 }
@@ -106,7 +108,7 @@ enum GbInitError {
     NoError = 0,
     CartridgeUnsupported,
     InvalidChecksum,
-    UnknownError = 0xff
+    UnknownError = 0xff,
 }
 
 impl TryFrom<c_int> for GbInitError {
@@ -118,7 +120,7 @@ impl TryFrom<c_int> for GbInitError {
             1 => Ok(GbInitError::CartridgeUnsupported),
             2 => Ok(GbInitError::InvalidChecksum),
             3 => Ok(GbInitError::UnknownError),
-            _ => Err(())
+            _ => Err(()),
         }
     }
 }
@@ -214,7 +216,9 @@ pub fn play(rom_path: &str) {
         let size = filesystem.size(file).expect("Failed to get ROM file size");
 
         let mut rom = vec![0u8; size];
-        filesystem.read(file, &mut rom).expect("Failed to read ROM file");
+        filesystem
+            .read(file, &mut rom)
+            .expect("Failed to read ROM file");
 
         rom
     });
@@ -229,7 +233,7 @@ pub fn play(rom_path: &str) {
             gb_cart_ram_read,
             gb_cart_ram_write,
             gb_error,
-            core::ptr::null()
+            core::ptr::null(),
         );
     }
 
@@ -237,7 +241,10 @@ pub fn play(rom_path: &str) {
 
     let mut terminal = terminal().lock();
     terminal.set_pos(0, 2);
-    println_terminal!(&mut terminal, "Controls:\nW=Up, A=Left, S=Down, D=Right\nQ=Select, E=Start, Space=B, Enter=A");
+    println_terminal!(
+        &mut terminal,
+        "Controls:\nW=Up, A=Left, S=Down, D=Right\nQ=Select, E=Start, Space=B, Enter=A"
+    );
     drop(terminal);
 
     let keyboard_buffer = keyboard_buffer();

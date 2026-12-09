@@ -8,12 +8,12 @@
  * License: GPLv3
  */
 
-use alloc::{boxed::Box, vec::Vec};
 use crate::device::cpu;
 use crate::interrupt::idt;
 use crate::interrupt::idt::InterruptStackFrame;
 use crate::interrupt::isr::ISR;
-use crate::library::spinlock::Spinlock;
+use alloc::{boxed::Box, vec::Vec};
+use usrlib::spinlock::Spinlock;
 
 #[derive(Debug, Copy, Clone)]
 /// Enumeration of all standardized interrupt vectors.
@@ -75,15 +75,19 @@ pub fn init_interrupt_dispatcher() {
 /// Force unlock the interrupt vector map.
 /// This should only be used in exceptional cases.
 pub unsafe fn unlock_int_vectors() {
-    unsafe { INT_VECTORS.force_unlock(); }
+    unsafe {
+        INT_VECTORS.force_unlock();
+    }
 }
 
 /// The main interrupt dispatcher.
 /// Every interrupt is routed here, if not specified otherwise in the IDT.
 pub fn dispatch_interrupt(vector: u8, stack_frame: InterruptStackFrame, error_code: Option<u64>) {
-    
     if !INT_VECTORS.lock().report(vector) {
-        panic!("No ISR registered for interrupt {}, error: {:?}", vector, error_code);
+        panic!(
+            "No ISR registered for interrupt {}, error: {:?}",
+            vector, error_code
+        );
     }
 }
 
@@ -121,7 +125,12 @@ impl IntVectors {
     /// Interrupts get disabled while registering the ISR to avoid race conditions with `dispatch_interrupt()`.
     pub fn register(vector: InterruptVector, isr: Box<dyn ISR>) {
         cpu::without_interrupts(|| {
-            INT_VECTORS.lock().map.get_mut(vector as usize).unwrap().replace(isr);
+            INT_VECTORS
+                .lock()
+                .map
+                .get_mut(vector as usize)
+                .unwrap()
+                .replace(isr);
         });
     }
 

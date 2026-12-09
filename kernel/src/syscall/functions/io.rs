@@ -1,8 +1,9 @@
 use crate::device::{
-    key::KeyEvent,
     keyboard::keyboard_buffer,
     terminal::{self, terminal},
 };
+
+use usrlib::key::KeyEvent;
 
 pub extern "C" fn sys_print(buffer: *const u8, len: usize) {
     let bytes = unsafe { core::slice::from_raw_parts(buffer, len) };

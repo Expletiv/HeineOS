@@ -159,6 +159,7 @@ pub extern "C" fn main(multiboot_magic: u32, multiboot: &multiboot::BootInfo) ->
     demo::menu::demo_menu();
 
     // Endless loop, as we cannot return from main().
+    #[allow(clippy::empty_loop)]
     loop {}
 }
 
@@ -260,7 +261,7 @@ fn init_physical_memory_allocator(memory_map: &MemoryMapOwned) {
         if start % (PAGE_SIZE as u64) != 0 {
             start = (start / (PAGE_SIZE as u64) + 1) * (PAGE_SIZE as u64);
         }
-        if end % (PAGE_SIZE as u64) != 0 {
+        if !end.is_multiple_of(PAGE_SIZE as u64) {
             end = (end / (PAGE_SIZE as u64)) * (PAGE_SIZE as u64);
         }
 

@@ -14,10 +14,10 @@
  */
 
 use crate::interrupt::dispatcher::dispatch_interrupt;
-use crate::library::once::Once;
 use crate::syscall::dispatcher::dispatch_syscall;
 use core::arch::asm;
 use core::ptr;
+use usrlib::once::Once;
 
 /// Static instance of the Interrupt Descriptor Table (IDT).
 /// Wrapped inside a Once, because Idt::new() is not const.
@@ -25,7 +25,7 @@ static IDT: Once<Idt> = Once::new();
 
 /// Global access to the IDT via a static reference.
 pub fn idt() -> &'static Idt {
-    IDT.init(|| Idt::new())
+    IDT.init(Idt::new)
 }
 
 /// The IDT has 256 entries.

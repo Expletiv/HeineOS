@@ -39,6 +39,9 @@ pub const HEAP_SIZE: usize = 16 * 1024 * 1024;
 /// Stack size for coroutines and threads in bytes (512 KiB).
 pub const STACK_SIZE: usize = 512 * 1024;
 
+/// Start address of the user code in virtual memory (1 TiB)
+pub const USER_CODE_VIRT_START: usize = 0x100_0000_0000;
+
 /// Start address of the user stack in virtual memory (64 TiB)
 pub const USER_STACK_VIRT_START: usize = 0x4000_0000_0000;
 /// End address of the user stack in virtual memory

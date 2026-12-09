@@ -182,7 +182,7 @@ impl Coroutine {
         self.stack[length - 16] = 0; // rbp
         self.stack[length - 17] = 0x2; // rflags (IE = 0); interrupts disabled
 
-        self.stack_ptr = self.stack_ptr - (size_of::<u64>() * 16);
+        self.stack_ptr -= size_of::<u64>() * 16;
     }
 
     /// Called indirectly by using the prepared stack in 'coroutine_start' and 'coroutine_switch'.

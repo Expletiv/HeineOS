@@ -6,18 +6,18 @@
  * License: GPLv3
  */
 
-use alloc::boxed::Box;
-use core::sync::atomic::{AtomicUsize, Ordering};
 use crate::device::cpu::IoPort;
-use crate::device::{framebuffer, terminal};
 use crate::device::framebuffer::Framebuffer;
 use crate::device::pic::{Irq, PIC};
+use crate::device::{framebuffer, terminal};
 use crate::interrupt;
 use crate::interrupt::dispatcher::{IntVectors, InterruptVector};
 use crate::interrupt::isr::ISR;
-use crate::library::once::Once;
-use crate::library::spinlock::SpinlockGuard;
 use crate::thread::scheduler::scheduler;
+use alloc::boxed::Box;
+use core::sync::atomic::{AtomicUsize, Ordering};
+use usrlib::once::Once;
+use usrlib::spinlock::SpinlockGuard;
 
 /// Get the current system time in milliseconds.
 pub fn system_time() -> usize {
@@ -36,7 +36,7 @@ pub fn wait(ms: usize) {
 /// I/O port addresses for the PIT.
 enum PitRegister {
     Control = 0x43,
-    Data = 0x40
+    Data = 0x40,
 }
 
 /// Frequency of the timer in Hz
@@ -66,13 +66,18 @@ pub fn plugin() {
         timer
     });
     PIC.lock().allow(Irq::Timer);
-    IntVectors::register(InterruptVector::Pit, Box::new(TimerISR { interval_ms: TIMER_INTERRUPT_INTERVAL_MS }))
+    IntVectors::register(
+        InterruptVector::Pit,
+        Box::new(TimerISR {
+            interval_ms: TIMER_INTERRUPT_INTERVAL_MS,
+        }),
+    )
 }
 
 /// Represents the programmable interval timer.
 struct Timer {
     control_port: IoPort,
-    data_port0: IoPort
+    data_port0: IoPort,
 }
 
 /// The timer interrupt service routine.
@@ -87,19 +92,28 @@ impl ISR for TimerISR {
         // Increment system time
         let time = SYSTEM_TIME.fetch_add(self.interval_ms, Ordering::Relaxed);
 
-        if time % 250 == 0 {
+        if  time.is_multiple_of(250) {
             // Every 250 ms, print a spinner character.
             let spinner_char = SPINNER_CHARS[(time / 250) % SPINNER_CHARS.len()];
 
-            let framebuffer: Option<SpinlockGuard<Framebuffer>> = terminal::framebuffer().try_lock();
+            let framebuffer: Option<SpinlockGuard<Framebuffer>> =
+                terminal::framebuffer().try_lock();
             if let Some(mut framebuffer) = framebuffer {
-                framebuffer.draw_char(spinner_char, 768, 16, framebuffer::WHITE, framebuffer::BLACK);
+                framebuffer.draw_char(
+                    spinner_char,
+                    768,
+                    16,
+                    framebuffer::WHITE,
+                    framebuffer::BLACK,
+                );
             }
         }
 
-        if time % 10 == 0 {
+        if time.is_multiple_of(10) {
             // We still hold the lock on INT_VECTORS, release it before switching threads
-            unsafe { interrupt::dispatcher::unlock_int_vectors(); }
+            unsafe {
+                interrupt::dispatcher::unlock_int_vectors();
+            }
             scheduler().yield_cpu();
         }
     }
@@ -110,7 +124,7 @@ impl Timer {
     pub const fn new() -> Timer {
         Timer {
             control_port: IoPort::new(PitRegister::Control as u16),
-            data_port0: IoPort::new(PitRegister::Data as u16)
+            data_port0: IoPort::new(PitRegister::Data as u16),
         }
     }
 
@@ -122,7 +136,13 @@ impl Timer {
 
         let interval_ns = interval_ms as u64 * 1_000_000;
         let counter64 = interval_ns / NANOSECONDS_PER_TICK as u64;
-        let mut counter = if counter64 == 0 { 1 } else if counter64 > 0xFFFF { 0xFFFF } else { counter64 as u16 };
+        let counter = if counter64 == 0 {
+            1
+        } else if counter64 > 0xFFFF {
+            0xFFFF
+        } else {
+            counter64 as u16
+        };
 
         // Control word: channel 0, access lobyte/hibyte, mode 3 (square wave), binary
         const CONTROL_WORD: u8 = 0b00110110;

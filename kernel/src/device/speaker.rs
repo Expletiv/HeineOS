@@ -8,10 +8,10 @@
  *         Fabian Ruhland, Heinrich Heine University Duesseldorf, 2026-03-18
  * License: GPLv3
  */
-use log::warn;
 use crate::device::cpu::IoPort;
 use crate::device::pit;
-use crate::library::spinlock::Spinlock;
+use log::warn;
+use usrlib::spinlock::Spinlock;
 
 pub static SPEAKER: Spinlock<Speaker> = Spinlock::new(Speaker::new());
 

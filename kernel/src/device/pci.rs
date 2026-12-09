@@ -5,10 +5,10 @@
  * Author: Fabian Ruhland, Heinrich Heine University Duesseldorf, 2026-04-02
  * License: GPLv3
  */
-use alloc::vec::Vec;
 use crate::device::cpu::IoPort;
-use crate::library::once::Once;
-use crate::library::spinlock::Spinlock;
+use alloc::vec::Vec;
+use usrlib::once::Once;
+use usrlib::spinlock::Spinlock;
 
 // PCI constants
 const MAX_DEVICES_PER_BUS: u8 = 32;
@@ -37,14 +37,14 @@ pub fn pci_bus() -> &'static PciBus {
 /// See the OSDev wiki for details: https://wiki.osdev.org/PCI
 pub struct PciBus {
     registers: Spinlock<PciBusRegisters>,
-    devices: Vec<PciDevice>
+    devices: Vec<PciDevice>,
 }
 
 /// Registers used for PCI configuration space access.
 /// They are capsuled in a separate struct, so they can be guarded by a mutex in `PciBus`.
 struct PciBusRegisters {
     config_address_port: IoPort,
-    config_data_port: IoPort
+    config_data_port: IoPort,
 }
 
 /// Representation of a PCI device.
@@ -52,35 +52,35 @@ struct PciBusRegisters {
 pub struct PciDevice {
     bus: u8,
     device: u8,
-    function: u8
+    function: u8,
 }
 
 /// Bit flags for the command register of a PCI device.
 #[repr(u16)]
 pub enum Command {
-    IoEnable = 0x0001, // Enable I/O space access
-    MemEnable = 0x0002, // Enable memory space access
-    BusMasterEnable = 0x0004, // Enable bus mastering
-    SpecialCycle = 0x0008, // Special cycle
+    IoEnable = 0x0001,              // Enable I/O space access
+    MemEnable = 0x0002,             // Enable memory space access
+    BusMasterEnable = 0x0004,       // Enable bus mastering
+    SpecialCycle = 0x0008,          // Special cycle
     MemoryWriteInvalidate = 0x0010, // Memory write and invalidate
-    PaletteSnoop = 0x0020, // Palette snooping
-    ParityErrorResponse = 0x0040, // Parity error response
-    SERREnable = 0x0100, // SERR# enable
-    FastBackToBackEnable = 0x0200, // Fast back-to-back transactions enable
-    InterruptDisable = 0x0400 // Interrupt disable
+    PaletteSnoop = 0x0020,          // Palette snooping
+    ParityErrorResponse = 0x0040,   // Parity error response
+    SERREnable = 0x0100,            // SERR# enable
+    FastBackToBackEnable = 0x0200,  // Fast back-to-back transactions enable
+    InterruptDisable = 0x0400,      // Interrupt disable
 }
 
 /// Bit flags for the status register of a PCI device.
 #[repr(u16)]
 pub enum Status {
-    InterruptStatus = 0x0008, // Interrupt status
-    CapabilitiesList = 0x0010, // Capabilities list
+    InterruptStatus = 0x0008,       // Interrupt status
+    CapabilitiesList = 0x0010,      // Capabilities list
     MasterDataParityError = 0x0100, // Master data parity error
-    SignaledTargetAbort = 0x0800, // Signaled target abort
-    ReceivedTargetAbort = 0x1000, // Received target abort
-    ReceivedMasterAbort = 0x2000, // Received master abort
-    SignaledSystemError = 0x4000, // Signaled system error
-    DetectedParityError = 0x8000 // Detected parity error
+    SignaledTargetAbort = 0x0800,   // Signaled target abort
+    ReceivedTargetAbort = 0x1000,   // Received target abort
+    ReceivedMasterAbort = 0x2000,   // Received master abort
+    SignaledSystemError = 0x4000,   // Signaled system error
+    DetectedParityError = 0x8000,   // Detected parity error
 }
 
 /// PCI configuration space registers for a device.
@@ -114,7 +114,7 @@ pub enum Register {
     InterruptPin = 0x3d,
     MinGrant = 0x3e,
     MaxLatency = 0x3f,
-    SecondaryBus = 0x19
+    SecondaryBus = 0x19,
 }
 
 /// PCI class codes, used to identify the type of device.
@@ -141,7 +141,7 @@ pub enum Class {
     ProcessingAccelerator = 0x12,
     NonEssentialInstrumentation = 0x13,
     CoProcessor = 0x40,
-    Unassigned = 0xff
+    Unassigned = 0xff,
 }
 
 /// Subclass codes for the `Bridge` class.
@@ -158,7 +158,7 @@ enum Bridge {
     Raceway = 0x08,
     PciToPciHost = 0x09,
     InfinibandToPciHost = 0x0a,
-    Other = 0x80
+    Other = 0x80,
 }
 
 impl PciBus {
@@ -167,9 +167,9 @@ impl PciBus {
         PciBus {
             registers: Spinlock::new(PciBusRegisters {
                 config_address_port: IoPort::new(CONFIG_ADDRESS_PORT),
-                config_data_port: IoPort::new(CONFIG_DATA_PORT)
+                config_data_port: IoPort::new(CONFIG_DATA_PORT),
             }),
-            devices: Vec::new()
+            devices: Vec::new(),
         }
     }
 
@@ -317,7 +317,7 @@ impl PciDevice {
         PciDevice {
             bus,
             device,
-            function
+            function,
         }
     }
 
@@ -403,7 +403,9 @@ impl PciDevice {
 
     /// Write the command register of the PCI device.
     pub fn write_command(&self, value: u16) {
-        unsafe { self.write16(Register::Command as u8, value); }
+        unsafe {
+            self.write16(Register::Command as u8, value);
+        }
     }
 
     /// Read a base address register (BAR) of the PCI device.
@@ -419,6 +421,8 @@ impl PciDevice {
     pub fn write_bar(&self, index: u8, value: u32) {
         assert!(index < 6, "Invalid BAR index: {}", index);
         let offset = Register::BaseAddress0 as u8 + index * 4;
-        unsafe { self.write32(offset, value); }
+        unsafe {
+            self.write32(offset, value);
+        }
     }
 }

@@ -5,8 +5,8 @@
  *         Fabian Ruhland, Heinrich Heine University Duesseldorf, 2026-01-14
  * License: GPLv3
  */
-use crate::device::key::Scancode;
 use crate::device::keyboard::keyboard_buffer;
+use usrlib::key::Scancode;
 
 /// A simple text demo, displaying formatted numbers.
 pub fn text_demo() {

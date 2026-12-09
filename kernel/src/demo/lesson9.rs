@@ -8,13 +8,13 @@
 use alloc::format;
 use alloc::string::String;
 
-use crate::syscall::user_api::{
-    usr_get_key_event, usr_get_system_time, usr_hello_world, usr_print, usr_thread_get_id,
-    usr_thread_wait,
-};
 use crate::thread::scheduler::scheduler;
 use crate::thread::thread::Thread;
 use core::sync::atomic::{AtomicBool, Ordering};
+use usrlib::user_api::{
+    usr_get_key_event, usr_get_system_time, usr_hello_world, usr_print, usr_thread_get_id,
+    usr_thread_wait,
+};
 
 static DEMO_RUNNING: AtomicBool = AtomicBool::new(false);
 

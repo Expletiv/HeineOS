@@ -9,9 +9,9 @@
  */
 
 use crate::consts::PAGE_SIZE;
-use crate::library::spinlock::Spinlock as Mutex;
 use core::fmt;
 use core::ops::{Add, Sub};
+use usrlib::spinlock::Spinlock as Mutex;
 
 pub static FRAME_ALLOCATOR: Mutex<PfListAllocator> = Mutex::new(PfListAllocator::new());
 

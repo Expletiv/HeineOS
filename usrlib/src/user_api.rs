@@ -12,7 +12,7 @@
 
 use core::arch::asm;
 
-use crate::device::key::KeyEvent;
+use crate::key::KeyEvent;
 
 /// System call numbers available to user programs.
 #[repr(u64)]
@@ -50,10 +50,12 @@ pub fn usr_thread_wait(ms: usize) {
 }
 
 /// Terminates the current thread.
-pub fn usr_thread_exit() {
+pub fn usr_thread_exit() -> ! {
     unsafe {
         syscall0(SyscallFunction::ThreadExit);
     }
+
+    unreachable!("ThreadExit returned");
 }
 
 /// Returns the ID of the current thread.

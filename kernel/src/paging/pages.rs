@@ -12,13 +12,13 @@ use crate::consts::{PAGE_SIZE, STACK_SIZE, USER_STACK_VIRT_START};
 use crate::device::terminal::framebuffer;
 use crate::interrupt::dispatcher::{IntVectors, InterruptVector};
 use crate::interrupt::isr::ISR;
-use crate::library::once::Once;
 use crate::paging::frames::{FRAME_ALLOCATOR, PhysAddr};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use bitflags::bitflags;
 use core::arch::asm;
 use core::{fmt, ptr};
+use usrlib::once::Once;
 
 /// Global reference to kernel page tables.
 /// These are initialized once during boot and remain valid as long as the operating system runs.

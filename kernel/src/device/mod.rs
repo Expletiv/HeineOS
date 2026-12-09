@@ -1,13 +1,13 @@
 pub mod cpu;
-pub mod serial;
 mod font_8x8;
 pub mod framebuffer;
+pub mod serial;
 #[macro_use]
 pub mod terminal;
-pub mod key;
+pub mod key_queue;
 pub mod keyboard;
-pub mod speaker;
+pub mod pci;
 pub mod pic;
 pub mod pit;
-pub mod pci;
 pub mod rtl8139;
+pub mod speaker;

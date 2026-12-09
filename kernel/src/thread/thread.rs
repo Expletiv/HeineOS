@@ -10,7 +10,6 @@ use crate::allocator::noop::NoOpAllocator;
 use crate::consts::STACK_SIZE;
 use crate::device::cpu;
 use crate::paging::pages::{self, PageTable, write_cr3};
-use crate::syscall::user_api::usr_thread_exit;
 use crate::thread::scheduler::scheduler;
 use alloc::alloc::Allocator;
 use alloc::boxed::Box;
@@ -19,6 +18,7 @@ use core::arch::naked_asm;
 use core::fmt::Display;
 use core::sync::atomic::AtomicUsize;
 use core::{fmt, ptr};
+use usrlib::user_api::usr_thread_exit;
 
 static THREAD_ID_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -144,9 +144,7 @@ impl Thread {
         thread.is_kernel_thread = false;
 
         let pml4_table = pages::create_user_mapping();
-        let user_stack = unsafe {
-            pages::map_user_stack(pml4_table)
-        };
+        let user_stack = unsafe { pages::map_user_stack(pml4_table) };
         thread.user_stack = Some(user_stack);
         thread.pml4_table = pml4_table;
 

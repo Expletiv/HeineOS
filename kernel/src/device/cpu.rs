@@ -159,7 +159,7 @@ pub fn disable_int_nested() -> bool {
 /// Set IE bit in RFLAGS if it was set before
 #[inline]
 pub fn enable_int_nested(was_enabled: bool) {
-    if was_enabled == true {
+    if was_enabled {
         enable_int();
     }
 }

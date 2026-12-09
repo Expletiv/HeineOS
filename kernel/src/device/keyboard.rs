@@ -5,16 +5,16 @@
  *         Fabian Ruhland, Heinrich Heine University Duesseldorf, 2026-01-14
  * License: GPLv3
  */
-use alloc::boxed::Box;
-use bitflags::bitflags;
-use log::info;
 use crate::device::cpu::IoPort;
-use crate::device::key::{KeyEvent, KeyEventQueue, KeyModifiers};
+use crate::device::key_queue::KeyEventQueue;
 use crate::device::pic::{Irq, PIC};
 use crate::interrupt::dispatcher::{IntVectors, InterruptVector};
 use crate::interrupt::isr::ISR;
-use crate::library::once::Once;
-use crate::library::spinlock::Spinlock;
+use alloc::boxed::Box;
+use bitflags::bitflags;
+use usrlib::key::{KeyEvent, KeyModifiers};
+use usrlib::once::Once;
+use usrlib::spinlock::Spinlock;
 
 /// The global keyboard instance protected by a spinlock.
 /// This instance can be used to poll key events from the keyboard. Process the key event
@@ -46,50 +46,43 @@ pub struct Keyboard {
     /// I/O port for keyboard control commands and status.
     control_port: IoPort,
     /// I/O port for keyboard data (scancodes).
-    data_port: IoPort
+    data_port: IoPort,
 }
 
 /// Translation table to convert scancodes to ASCII codes for normal keys (no modifiers).
 /// Index is the scancode, value is the ASCII code (0 if no ASCII code).
-static NORMAL_TAB: [u8; 92] =
-    [
-        0, 0, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 225, 39, 8, 0, 113,
-        119, 101, 114, 116, 122, 117, 105, 111, 112, 129, 43, 13, 0, 97,
-        115, 100, 102, 103, 104, 106, 107, 108, 148, 132, 94, 0, 35, 121,
-        120, 99, 118, 98, 110, 109, 44, 46, 45, 0, 42, 0, 32, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 45, 0, 0, 0, 43, 0, 0, 0, 0,
-        0, 0, 0, 60, 0, 0, 0, 0, 0
-    ];
+static NORMAL_TAB: [u8; 92] = [
+    0, 0, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 225, 39, 8, 0, 113, 119, 101, 114, 116, 122, 117,
+    105, 111, 112, 129, 43, 13, 0, 97, 115, 100, 102, 103, 104, 106, 107, 108, 148, 132, 94, 0, 35,
+    121, 120, 99, 118, 98, 110, 109, 44, 46, 45, 0, 42, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 45, 0, 0, 0, 43, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0, 0, 0,
+];
 
 /// Translation table to convert scancodes to ASCII codes for keys pressed with the Shift modifier.
 /// Index is the scancode, value is the ASCII code (0 if no ASCII code).
-static SHIFT_TAB: [u8; 92] =
-    [
-        0, 0, 33, 34, 21, 36, 37, 38, 47, 40, 41, 61, 63, 96, 0, 0, 81,
-        87, 69, 82, 84, 90, 85, 73, 79, 80, 154, 42, 0, 0, 65, 83, 68,
-        70, 71, 72, 74, 75, 76, 153, 142, 248, 0, 39, 89, 88, 67, 86, 66,
-        78, 77, 59, 58, 95, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0
-    ];
+static SHIFT_TAB: [u8; 92] = [
+    0, 0, 33, 34, 21, 36, 37, 38, 47, 40, 41, 61, 63, 96, 0, 0, 81, 87, 69, 82, 84, 90, 85, 73, 79,
+    80, 154, 42, 0, 0, 65, 83, 68, 70, 71, 72, 74, 75, 76, 153, 142, 248, 0, 39, 89, 88, 67, 86,
+    66, 78, 77, 59, 58, 95, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0,
+];
 
 /// Translation table to convert scancodes to ASCII codes for keys pressed with the Alt modifier.
 /// Index is the scancode, value is the ASCII code (0 if no ASCII code).
-static ALT_TAB: [u8; 92] =
-    [
-        0, 0, 0, 253, 0, 0, 0, 0, 123, 91, 93, 125, 92, 0, 0, 0, 64, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 126, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 124, 0, 0, 0, 0, 0
-    ];
+static ALT_TAB: [u8; 92] = [
+    0, 0, 0, 253, 0, 0, 0, 0, 123, 91, 93, 125, 92, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 126,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 124, 0, 0, 0,
+    0, 0,
+];
 
 /// Translation table to convert scancodes to ASCII codes for the numeric keypad when NumLock is active.
 /// Index is the scancode minus 71, value is the ASCII code.
-static ASC_NUM_TAB:[u8; 13] = [ 55, 56, 57, 45, 52, 53, 54, 43, 49, 50, 51, 48, 44 ];
+static ASC_NUM_TAB: [u8; 13] = [55, 56, 57, 45, 52, 53, 54, 43, 49, 50, 51, 48, 44];
 
 /// Translation table to convert scancodes to scancodes for the numeric keypad when NumLock is active.
 /// Index is the scancode minus 71, value is the scancode.
-static SCAN_NUM_TAB: [u8; 13] = [  8, 9, 10, 53, 5, 6, 7, 27, 2, 3, 4, 11, 51 ];
+static SCAN_NUM_TAB: [u8; 13] = [8, 9, 10, 53, 5, 6, 7, 27, 2, 3, 4, 11, 51];
 
 bitflags! {
     /// LED status flags for the keyboard.
@@ -116,7 +109,7 @@ enum KeyboardRegister {
     /// Control port (status and commands).
     Control = 0x64,
     /// Data port (scancodes and data).
-    Data = 0x60
+    Data = 0x60,
 }
 
 /// Commands that can be sent to the keyboard controller.
@@ -126,13 +119,13 @@ enum KeyboardCommand {
     /// Set keyboard repeat rate.
     SetSpeed = 0xf3,
     /// Reset the CPU via the keyboard controller.
-    CpuReset = 0xfe
+    CpuReset = 0xfe,
 }
 
 /// Responses from the keyboard controller (we only care about ACK).
 enum KeyboardResponse {
     /// Acknowledge response.
-    Ack = 0xfa
+    Ack = 0xfa,
 }
 
 /// Break bit in the scancode indicating key release.
@@ -150,7 +143,7 @@ impl Keyboard {
             gather: KeyEvent::new(),
             leds: LedStatus::empty(),
             control_port: IoPort::new(KeyboardRegister::Control as u16),
-            data_port: IoPort::new(KeyboardRegister::Data as u16)
+            data_port: IoPort::new(KeyboardRegister::Data as u16),
         }
     }
 
@@ -158,7 +151,7 @@ impl Keyboard {
     /// If a complete key event has been decoded, it is returned.
     /// If no byte is available or the key event is not complete yet, None is returned.
     fn try_read_next_byte(&mut self) -> Option<KeyEvent> {
-        let ctrl_port = unsafe {self.control_port.inb() };
+        let ctrl_port = unsafe { self.control_port.inb() };
 
         if ctrl_port & KeyboardStatus::OUTPUT_BUFFER_FULL.bits() != 0 {
             let code = unsafe { self.data_port.inb() };
@@ -167,7 +160,7 @@ impl Keyboard {
             if ctrl_port & KeyboardStatus::AUXILIARY_DEVICE.bits() != 0 {
                 return None;
             }
-            
+
             if self.decode_byte(code) {
                 return Some(self.gather);
             }
@@ -207,7 +200,7 @@ impl Keyboard {
         self.wait_for_write();
 
         // Write the command ot the data port
-        unsafe {self.data_port.outb(KeyboardCommand::SetSpeed as u8) };
+        unsafe { self.data_port.outb(KeyboardCommand::SetSpeed as u8) };
 
         // Wait for an answer
         self.wait_for_read();
@@ -220,7 +213,7 @@ impl Keyboard {
 
         // Write the parameter byte to the data port
         let parameter = (delay & 0b11) << 5 | (speed & 0b11111);
-        unsafe {self.data_port.outb(parameter) };
+        unsafe { self.data_port.outb(parameter) };
 
         // Wait for an answer
         self.wait_for_read();
@@ -240,7 +233,7 @@ impl Keyboard {
         self.wait_for_write();
 
         // Write the command ot the data port
-        unsafe {self.data_port.outb(KeyboardCommand::SetLed as u8) };
+        unsafe { self.data_port.outb(KeyboardCommand::SetLed as u8) };
 
         // Wait for an answer
         self.wait_for_read();
@@ -252,7 +245,7 @@ impl Keyboard {
         }
 
         // Write the parameter byte to the data port
-        unsafe {self.data_port.outb(self.leds.bits()) };
+        unsafe { self.data_port.outb(self.leds.bits()) };
 
         // Wait for an answer
         self.wait_for_read();
@@ -292,26 +285,27 @@ impl Keyboard {
             match code {
                 42 | 54 => {
                     self.gather.remove_modifiers(KeyModifiers::SHIFT);
-                },
+                }
                 56 => {
                     if prefix == PREFIX1 {
                         self.gather.remove_modifiers(KeyModifiers::ALT_RIGHT);
                     } else {
                         self.gather.remove_modifiers(KeyModifiers::ALT_LEFT);
                     }
-                },
+                }
                 29 => {
                     if prefix == PREFIX1 {
                         self.gather.remove_modifiers(KeyModifiers::CTRL_RIGHT);
                     } else {
                         self.gather.remove_modifiers(KeyModifiers::CTRL_LEFT);
                     }
-                },
+                }
                 58 | 70 => {
                     // Ignore key releases of toggle keys (CapsLock, ScrollLock).
-                },
+                }
                 69 => {
-                    if self.gather.modifiers().contains(KeyModifiers::CTRL_LEFT) { // Break Key
+                    if self.gather.modifiers().contains(KeyModifiers::CTRL_LEFT) {
+                        // Break Key
                         // On old keyboards, the Break function could only be reached via Ctrl+NumLock.
                         // Modern MF-II keyboards send this code combination when Break is meant.
                         // The Break key normally does not deliver an ASCII code, but looking it up does not hurt.
@@ -338,31 +332,38 @@ impl Keyboard {
             match code {
                 42 | 54 => {
                     self.gather.insert_modifiers(KeyModifiers::SHIFT);
-                },
+                }
                 56 => {
                     if prefix == PREFIX1 {
                         self.gather.insert_modifiers(KeyModifiers::ALT_RIGHT);
                     } else {
                         self.gather.insert_modifiers(KeyModifiers::ALT_LEFT);
                     }
-                },
+                }
                 29 => {
                     if prefix == PREFIX1 {
                         self.gather.insert_modifiers(KeyModifiers::CTRL_RIGHT);
                     } else {
                         self.gather.insert_modifiers(KeyModifiers::CTRL_LEFT);
                     }
-                },
+                }
                 58 => {
                     self.gather.toggle_modifiers(KeyModifiers::CAPS_LOCK);
-                    self.set_led(LedStatus::CAPS_LOCK, self.gather.modifiers().contains(KeyModifiers::CAPS_LOCK));
-                },
+                    self.set_led(
+                        LedStatus::CAPS_LOCK,
+                        self.gather.modifiers().contains(KeyModifiers::CAPS_LOCK),
+                    );
+                }
                 70 => {
                     self.gather.toggle_modifiers(KeyModifiers::SCROLL_LOCK);
-                    self.set_led(LedStatus::SCROLL_LOCK, self.gather.modifiers().contains(KeyModifiers::SCROLL_LOCK));
-                },
+                    self.set_led(
+                        LedStatus::SCROLL_LOCK,
+                        self.gather.modifiers().contains(KeyModifiers::SCROLL_LOCK),
+                    );
+                }
                 69 => {
-                    if self.gather.modifiers().contains(KeyModifiers::CTRL_LEFT) { // Break Key
+                    if self.gather.modifiers().contains(KeyModifiers::CTRL_LEFT) {
+                        // Break Key
                         // On old keyboards, the Break function could only be reached via Ctrl+NumLock.
                         // Modern MF-II keyboards send this code combination when Break is meant.
                         // The Break key normally does not deliver an ASCII code, but looking it up does not hurt.
@@ -370,9 +371,13 @@ impl Keyboard {
                         Keyboard::parse_ascii_code(code, prefix, &mut self.gather);
                         self.gather.set_pressed(true);
                         return true;
-                    } else { // NumLock
+                    } else {
+                        // NumLock
                         self.gather.toggle_modifiers(KeyModifiers::NUM_LOCK);
-                        self.set_led(LedStatus::NUM_LOCK, self.gather.modifiers().contains(KeyModifiers::NUM_LOCK));
+                        self.set_led(
+                            LedStatus::NUM_LOCK,
+                            self.gather.modifiers().contains(KeyModifiers::NUM_LOCK),
+                        );
                     }
                 }
                 _ => {
@@ -395,7 +400,10 @@ impl Keyboard {
         // Choose the right table based on the modifier bits.
         // For simplicity, NumLock takes precedence over Alt, Shift and CapsLock.
         // There is no separate table for Ctrl.
-        if key.modifiers().contains(KeyModifiers::NUM_LOCK) && prefix == 0 && code >= 71 && code <= 83 {
+        if key.modifiers().contains(KeyModifiers::NUM_LOCK)
+            && prefix == 0
+            && (71..=83).contains(&code)
+        {
             // If NumLock is enabled and one of the keys of the separate number block (codes 0x47-0x53) is pressed,
             // the ASCII and scancodes of the corresponding number keys should be delivered instead of the scancodes of the cursor keys.
             // The keys of the cursor block (prefix == prefix1) should of course still be able to be used for cursor control.
@@ -410,7 +418,10 @@ impl Keyboard {
             key.set_scancode(code);
         } else if key.modifiers().contains(KeyModifiers::CAPS_LOCK) {
             // CapsLock is only active for the letters A-Z and 0-9.
-            if (code >= 16 && code <= 26) || (code >= 30 && code<= 40) || (code >= 44 && code <= 50) {
+            if (16..=26).contains(&code)
+                || (30..=40).contains(&code) 
+                || (44..=50).contains(&code) 
+            {
                 key.set_ascii(SHIFT_TAB[code as usize]);
                 key.set_scancode(code);
             } else {
@@ -432,9 +443,7 @@ impl ISR for KeyboardISR {
     /// Keyboard interrupt handler.
     /// This function reads the next byte from the keyboard and decodes it into a key event.
     fn trigger(&self) {
-        KEYBOARD.lock().try_read_next_byte().map(|event| {
-            keyboard_buffer().push_key_event(event);
-        });
+        if let Some(event) = KEYBOARD.lock().try_read_next_byte() { keyboard_buffer().push_key_event(event); }
     }
 }
 

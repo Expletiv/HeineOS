@@ -1,110 +1,147 @@
-# Lesson 11: Paging
+# Lesson 12: Processes
 
 ## Learning Goals
-1. Implement a basic paging mechanism
-2. Execute user threads in their own address spaces
+1. Compile applications separately from the kernel
+2. Protect the kernel against user space accesses
+3. Implement a process management structure
+
+## Assignment 12.1: Compiling Applications
+The given code adds two new folders to your project's root folder.
+This separates the operating system into three parts:
+
+- `kernel`: Contains the whole operating system code
+- `apps`: Contains all user space applications
+- `usrlib`: Contains library functions that can be used by user space applications (and also the kernel)
+
+Integrate the new structure into your project.
+Note, that the file `kernel/src/device/key.rs` has been split into two parts.
+One that remains inside the kernel and contains the keyboard buffer and one that only contains the `KeyEvent` struct in [usrlib/src/key.rs](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-12/usrlib/src/key.rs).
+This is necessary because we want to pass key events from the kernel to the user space via system calls.
+However, the keyboard buffer should still be managed by the kernel and not be directly accessible from user space.
+
+Now, get familiar with the example application in [apps/hello](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-12/apps/hello).
+Our operating system should load this application into its own address space and execute it at runtime.
+This poses multiple questions:
+
+1. *How can HeineOS access the application's code?*  
+   Application binaries are stored inside the initial ramdisk (TAR archive) and can thus be loaded via the filesystem.
+2. *What kind of file format do applications use and how can we find the executable code inside the file?*  
+   We initially link applications as ELF files. However, the ELF format is quite complex and would need a parser to extract the executable code.
+   Instead, we use the program `objcopy` to extract the code from the ELF file and store it inside a so-called *flat binary*, containing only the executable code.
+   We just need to make sure that an application's `main()` function is always stored right at the beginning of a flat binary.
+   To enforce this, we add the attribute `#[unsafe(link_section = ".main")]` to `main()`, creating an own linker section for the `main()` function.
+   Inside the linker script ([apps/link.ld](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-12/apps/link.ld)), we ensure that the `main` section is always linked to the beginning of the code.
+3. *How can applications access library functions without duplicating code*
+   All library functions that are used by applications should be placed in the `usrlib` folder.
+   Each application has a dependency to this folder in its own `Makefile.toml`.
+   This way, the `usrlib` code compiled and linked into each application (and the kernel).
+
+After you have integrated the new structure, copy `once.rs`, `spinlock.rs` and `user_api.rs` from your kernel to `usrlib`.
+This will require you to update multiple `use` statements in the kernel code.
+Afterward, everything should compile and work as before.
+
+## Assignment 12.2: Mapping the Application Image
+Application binaries are included in the TAR archive (and thus in our filesystem) in the `apps` folder.
+New user threads should now always execute an application instead of a function.
+For that, physical memory must be allocated and the application code copied into it.
+Afterward, this physical memory must be mapped into the thread's address space.
+We always map code at address `0x100_0000_0000` (1 TiB) (see [consts.rs](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-12/kernel/src/consts.rs)).
+The `entry` function of a user thread should now always point to this fixed virtual address.
+You can use `core::mem::transmute()` to cast this constant value to a `fn()` type variable (*CAUTION: This is unsafe and should only be used in exceptional cases*).
+
+Because applications are now no part of the kernel anymore, they cannot be debugged directly.
+The debugger cannot find the appropriate symbols in the kernel file.
+To solve this, we can execute the GDB command `add-symbol-file target/heineos_app/debug/hello.elf` in the debug console.
+*CAUTION: You should only load one application at a time, as the virtual addresses of different applications overlap, causing confusion in the debugger.*
+
+*Note: It is not possible to return from an application's `main()` function. All applications must terminate themselvses via the system call `usr_thread_exit()`*
+
+## Assignment 12.3: Protecting Kernel Space
+Until now, every application has read/write access to the kernel (addresses smaller than 1 TiB).
+We now want to protect the kernel against user space accesses, by deleting the `USER_ACCESSIBLE` flag in the corresponding page table entries.
+If you have used the functions `kernel_flags()` and `user_flags()` correctly in the last lesson, you only need to edit one line in `user_flags()`.
+
+Afterward, we need to modify the start procedure of a user mode thread.
+We cannot call `kickoff_user_thread()` anymore from `thread_user_start()`, as this function resides in kernel memory and is not accessible from user space.
+Instead, we can directly place the `entry` address of a user thread onto the prepared stack in `switch_to_user_mode()`.
+
+## Assignment 12.4: Process Management
+We now want to implement a process management structure and modify the thread creation code to start a new process with each user thread.
+
+All running processes should be stored in key-value-tree (`BTreeMap`) in [kernel/src/process/process.rs](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-12/kernel/src/process/process.rs).
+The key of each entry is the process ID (PID), and the value is the process (struct `Process`) itself.
+This way, process information can be retrieved quickly via the PID.
+The `BTreeMap` is provided by `alloc` crate (part of the rust standard library).
+
+The kernel also has its own process that can be accessed via `process::kernel_process_id()`.
+Since the process also stores a reference to the PML4, the static variable `KERNEL_PAGE_TABLES` in `pages.rs` is no longer needed and should be deleted, along with the function `pages::kernel_page_tables()`.
+
+Next, some modification in `thread.rs` are necessary.
+The `Thread` struct should now also store the process ID of the process it belongs to and provide a function to retrieve it.
+
+In `scheduler.rs` a new function `Scheduler::spawn_process(app_path: &str)` should be implemented, that loads and runs an application from the given path.
+It should create a new process for the application, create a mapping for the application image and framebuffer and create a new user thread that runs the application.
+When an application terminates (i.e., the scheduler cleans up the corresponding thread), the process should be removed from the `BTreeMap`.
+
+Finally, a new system call `usr_process_get_id()` should be introduced that returns the PID of the currently running process.
+Test your operating system by calling different system calls from a user space application.
+
+![Virtual Address Space Mapping](https://raw.githubusercontent.com/hhu-bsinfo/HeineOS/refs/heads/main/media/lesson-12/mapping.png)
 
 
-## Slides for this assignment
-- Lecture 11: [Paging](https://github.com/hhu-bsinfo/HeineOS/blob/main/slides/lecture11_paging.pdf)
-- Lecture 12: [Kernel Isolation](https://github.com/hhu-bsinfo/HeineOS/blob/main/slides/lecture12_isolation.pdf)
+## Optional Assignment: Isolated File Handles
+In its current state, the filesystem uses a global map to store open file handles.
+This is bad because one process can access file handles of another process by simply trying out different values as file handles.
 
-## Assignment 11.1: Kernel Page Tables
-We use a 4-level paging with only 4 KiB pages (not huge 2 MiB pages).
-The whole physical memory should be identity mapped (1:1).
-This way, the kernel always access all physical addresses.
-For that, we first need to determine the highest physical address.
-In the given code, the `PfListAllocator` struct in [frames.rs](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-11/kernel/src/paging/frames.rs) is extended with a new variable `max_addr`.
-Modify your `free_block()` function to check if the end address of each inserted block is larger than `max_addr` and if so, update `max_addr` accordingly.
+To solve this problem, the filesystem should use one map per process.
+This way, each process can only access its own file handles.
 
-For the later kernel identity mapping we need to map everything in the physical address space. `LOAD_DATA` (multiboot info and initrd) are beyond the last physical address of free memory. We include this physical memory by calling `adjust_max_physical_address` in `boot.rs` immediately after `init_physical_memory_allocator`. 
+Replace your `TarFs` struct with the following code:
+```rust
+pub struct TarFs {
+    /// The tar archive reference used to read files from.
+    archive: TarArchiveRef<'static>,
+    /// Maps of open file handles for each process.
+    open_handles: Spinlock<BTreeMap<usize, BTreeMap<FileHandle, OpenFile>>>,
+    /// The map of next available file handle IDs for each process.
+    next_handles: Spinlock<BTreeMap<usize, usize>>
+}
+```
+The `open_handles` map now takes a process ID as the key and has a map of file handles for each process as value.
+Furthermore, each process now has its own ID counter to determine the next available file handle ID in `next_handle`.
 
-Afterward, you can implement the function `PageTable::map(&mut self, virt_addr: u64, num_pages: usize, kernel: bool, device: bool)` [pages.rs](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-11/kernel/src/paging/pages.rs).
-Start by replacing your `pages.rs` with the given one.
-The function `pages::setup_initial_paging()` is not needed anymore after this assignment, and thus is missing the new `pages.rs`.
-Remove the call to this function in `main()`. It will be replaced later on in this assignment.
+Replace `Tarfs::next_handle_id()` with the following code:
+```rust
+/// Generate the next unique file handle ID for the current process.
+/// This function is called internally when a new file handle is created.
+fn next_handle_id(&self) -> usize {
+let pid = scheduler().get_active_pid();
+   let mut handles = self.next_handles.lock();
+   
+   match handles.get(&pid) {
+      Some(handle) => *handle,
+      None => {
+         handles.insert(pid, 1);
+         0
+      }
+   }
+}
+```
+The function now first retrieves the current process ID via `scheduler::get_active_pid()` and then uses the `next_handles` to determine the next available file handle ID for the current process.
+If no entry for the current process exists, a new entry is created with the value `1`.
 
-`PageTable::map()` should map physical memory into a virtual address space.
-A recursive implementation is recommended, but an iterative solution is also possible.
-If the parameter `kernel` is set to `true`, an identity mapping (1:1) should be created.
-In this case, the given virtual address `virt_addr` is the same as the physical address that is entered into the page tables on the lowest level.
-If page tables on the higher levels do not exist yet, they should be created by allocating a new page frame (or using `PageTable::new()` which also allocates a page frame).
-On the lowest level, no page frames need to be allocated, as the physical address is the same as `virt_addr`.
-The case that `kernel` is set to `false` is handled in assignment 11.2.
+Additionally, we need a function to remove processes from the `open_handles` and `next_handles` map:
+```rust
+/// Remove the process from the map of open handles and next available handle IDs.
+/// This should be called when the process is terminated to free up resources.
+pub fn remove_process(&self, pid: usize) {
+   self.open_handles.lock().remove(&pid);
+   self.next_handles.lock().remove(&pid);
+}
+```
+Call this function whenever a process terminates.
 
-For now, we leave page table entries accessible from ring 3.
-This means that the `USER_ACCESSIBLE` flag should always be set.
-This is necessary for now, as all our code still (even for the user threads) is still part of the kernel, but will change in a later lesson.
-Furthermore, all page table entries should have the `PRESENT` and `WRITABLE` flags set.
-You can use the convenience methods `PageFlags::kernel_flags()` and `PageFlags::user_flags()` to retrieve a set of the right flags for your use case.
-If the parameter `device` is set to true, the `CACHE_DISABLE` should be set as well, but only on lowest level page tables.
-This is used to disable caching completely for device memory (e.g. the framebuffer).
+Modify the remaining filesystem functions on your own, so that they work with the new `TarFs` structure.
+When a process has no entry in `open_handles` yet, create a new empty map for it.
 
-The framebuffer is also part of the physical memory, but its address is usually above the real existing memory.
-For example, in QEMU we emulate 512 MiB of RAM and the framebuffer starts at 2 GiB.
-This means, we need to map the framebuffer separately, if we want to be able to access it in an address space.
-This is already implemented in the function `pages::map_framebuffer()`.
 
-The function `pages::create_kernel_mapping()` creates a new virtual address spaces and uses `PageTable::map()` to identity map the whole physical memory into it.
-A reference to Page Map Level 4 of the address is returned.
-An address space for the kernel is stored in the static variable `pages::KERNEL_PAGE_TABLES` and can be retrieved using `pages::kernel_page_tables()`.
-Replace the call to `pages::setup_initial_paging()` in your `main()` function with a call to `pages::kernel_page_tables()` and load the kernel address space using `pages::write_cr3()`.
-Do not forget to also map the framebuffer into the kernel address space using `pages::map_framebuffer()`.
-Otherwise, your operating system will crash as soon as it starts drawing pixels.
-Make sure, that and interrupts are not activated yet, as they make debugging paging errors harder.
-
-If anything goes wrong when creating the page tables, your kernel will very likely crash right after loading the new address space.
-In this case, your best option is to pause the right before loading the CR3 register using a debugger, and look at the page tables in memory.
-
-If this works, you should test the null pointer access.
-Actually, a null pointer cannot be easily accessed in rust, as the rust runtime will catch such accesses and panic.
-However, you can just another address below 4096.
-Any access to the first page should cause a page fault (interrupt 14).
-The address that causes the page fault is then stored in the CR2 register.
-Implement a page fault handler that reads this address and prints it in a panic message.
-You must register your page fault handler at the correct position in `idt.rs`.
-
-*Note: Detailed information for this task is provided in the [Intel Software Developer’s Manual](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) Volume 3 in chapter 5.5: 4-Level and 5-Level Paging*.
-
-## Assignment 11.2: Page Tables for User Threads
-We can now start isolating the user mode threads. For now, we only isolate the user stacks.
-Each thread will have its own address space, with its user stack mapped into it.
-The user stack should always be mapped to the same address (64 TiB, see [consts.rs](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-11/kernel/src/consts.rs)).
-It should not be allocated on the kernel heap anymore.
-For this purpose, a mapping needs to be created in the thread's address space using `pages::map_user_stack()`.
-This function should call `PageTable::map()` with the parameter `kernel` set to `false`.
-In this case `PageTable::map()` must not create an identity mapping on the lowest level page table, but should allocate a new page frame for each level 1 page table entry.
-
-As you may have noticed `pages::map_user_stack()` returns a `Vec<u64, NoOpAllocator>` instead of normal `Vec<u64>`.
-This is due to the fact, that a `Vec` always frees its memory when it is dropped.
-In our case, a thread (and with it kernel and user stack) is dropped in `scheduler::cleanup_terminated_threads()` after it has exited (see assignment 5.5).
-However, a user stack's memory must not be freed into the kernel heap, as all user stacks refer to same virtual address outside the kernel.
-This would break the kernel heap and cause the operating system to crash sooner or later.
-To avoid this, we use the `NoOpAllocator` from [kernel/src/allocator/noop.rs](https://github.com/hhu-bsinfo/HeineOS/blob/lesson-11/kernel/src/allocator/noop.rs).
-This allocator does nothing and always return an error result when trying to allocate memory.
-Freeing memory will just log a message but also does nothing related to the freed memory.
-The user stack `Vec` is created using `Vec::from_raw_parts_in()`, which create a `Vec` from a pointer and an allocator.
-Now, when a user stack is dropped, no memory is freed at all, as the `NoOpAllocator` does nothing.
-However, we still need to free the physical memory occupied by the user stack. This is done in a later assignment.
-
-When a new user thread is created, it should now create a new address space for this thread and map the user stack into it using `pages::map_user_stack()`.
-The Page Map Level 4 of this address space must be stored in `Thread` struct, which now contains a new variable `pml4_table` (see the [given code]https://github.com/hhu-bsinfo/HeineOS/blob/lesson-11/kernel/src/thread/thread.rs).
-For kernel threads, the user stack should be set to `None` and `pml4_table` to the kernel address space.
-Furthermore, the framebuffer must be mapped into each user thread.
-
-When switching threads, we must now also switch to the address space of the next thread.
-For that, the function `thread_switch()` gets a fourth parameter `next_pml4` (stored in the `rcx` register).
-Additionally, `Thread::start()` must also load the address space of the starting thread.
-
-Test this assignment using two (or more) user threads.
-You can, for example, use threads that print a counter, like in previous assignments.
-Use the debugger to verify, that the threads actually run in different address spaces and their user stack are located at the same virtual address.
-
-![Virtual Address Space Mapping](https://raw.githubusercontent.com/hhu-bsinfo/HeineOS/refs/heads/main/media/lesson-11/mapping.png)
-
-![Example Application for this lesson](https://raw.githubusercontent.com/hhu-bsinfo/HeineOS/refs/heads/main/media/lesson-11/user-threads.png)
-
-*Final Notes:*
-- *Code isolation follows in the next lesson. We already have system calls, but for now, we can still call kernel function from user mode threads*
-- *Heap isolation also follows in a later assignment. For now, allocations done by user mode threads still us the kernel heap.*
-- *This stil works, because we do not (yet) protect the pages containing the kernel code and data.*

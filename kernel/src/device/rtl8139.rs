@@ -1,29 +1,29 @@
+use crate::device::cpu::IoPort;
+use crate::device::pci::{Command, pci_bus};
+use crate::device::pic::{Irq, PIC};
+use crate::interrupt::dispatcher::IntVectors;
+use crate::interrupt::isr::ISR;
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use bitflags::bitflags;
 use log::{info, warn};
-use crate::device::cpu::IoPort;
-use crate::device::pci::{pci_bus, Command};
-use crate::device::pic::{Irq, PIC};
-use crate::interrupt::dispatcher::{IntVectors};
-use crate::interrupt::isr::ISR;
-use crate::library::once::Once;
-use crate::library::spinlock::Spinlock;
+use usrlib::once::Once;
+use usrlib::spinlock::Spinlock;
 
 // ============================================================================
 // Constants & Registers
 // ============================================================================
 
-const REG_MAC: u16     = 0x00;
-const REG_TSD0: u16   = 0x10; // 4 Bytes (32-Bit)
-const REG_TSAD0: u16  = 0x20; // 4 Bytes (32-Bit)
+const REG_MAC: u16 = 0x00;
+const REG_TSD0: u16 = 0x10; // 4 Bytes (32-Bit)
+const REG_TSAD0: u16 = 0x20; // 4 Bytes (32-Bit)
 const REG_RBSTART: u16 = 0x30; // 4 Bytes (32-Bit)
-const REG_CMD: u16     = 0x37; // 1 Byte (8-Bit)
-const REG_CAPR: u16    = 0x38; // 2 Bytes (16-Bit)
-const REG_IMR: u16     = 0x3C; // 2 Bytes (16-Bit)
-const REG_ISR: u16     = 0x3E; // 2 Bytes (16-Bit)
-const REG_RCR: u16     = 0x44; // 4 Bytes (32-Bit)
+const REG_CMD: u16 = 0x37; // 1 Byte (8-Bit)
+const REG_CAPR: u16 = 0x38; // 2 Bytes (16-Bit)
+const REG_IMR: u16 = 0x3C; // 2 Bytes (16-Bit)
+const REG_ISR: u16 = 0x3E; // 2 Bytes (16-Bit)
+const REG_RCR: u16 = 0x44; // 4 Bytes (32-Bit)
 const REG_CONFIG_1: u16 = 0x52;
 
 const RX_BUFFER_SIZE: usize = 8192 + 1500 + 16;
@@ -132,13 +132,19 @@ impl PacketQueue {
     pub fn push(&mut self, packet_data: &[u8]) {
         if self.size == QUEUE_CAPACITY {
             self.dropped_packets += 1;
-            warn!("Packet queue is full, dropping packet. Total dropped packets: {}", self.dropped_packets);
+            warn!(
+                "Packet queue is full, dropping packet. Total dropped packets: {}",
+                self.dropped_packets
+            );
 
             return;
         }
 
         if packet_data.len() > 2048 {
-            warn!("Ethernet frame too large, dropping packet: {} bytes", packet_data.len());
+            warn!(
+                "Ethernet frame too large, dropping packet: {} bytes",
+                packet_data.len()
+            );
             self.dropped_packets += 1;
 
             return;
@@ -213,10 +219,9 @@ impl TxState {
         let tsda_port = io_base + REG_TSAD0 + (desc as u16 * 4);
 
         let status = unsafe { IoPort::new(tsd_port).indw() };
-        // own bit is bit 13
-        let own_bit = (status & (1 << 13)) != 0;
 
-        own_bit
+        // own bit is bit 13
+        (status & (1 << 13)) != 0
     }
 }
 
@@ -230,7 +235,11 @@ impl Rtl8139 {
     pub fn new(io_base: u16) -> Rtl8139 {
         let rx_state = Spinlock::new(RxState::new());
         let tx_state = Spinlock::new(TxState::new());
-        Rtl8139 { io_base, rx_state, tx_state }
+        Rtl8139 {
+            io_base,
+            rx_state,
+            tx_state,
+        }
     }
 
     pub fn write_command(&self, cmd: u8) {
@@ -240,15 +249,11 @@ impl Rtl8139 {
     }
 
     pub fn read_command(&self) -> u8 {
-        unsafe {
-            IoPort::new(self.io_base + REG_CMD).inb()
-        }
+        unsafe { IoPort::new(self.io_base + REG_CMD).inb() }
     }
 
     pub fn read_interrupt_status(&self) -> u16 {
-        unsafe {
-            IoPort::new(self.io_base + REG_ISR).inw()
-        }
+        unsafe { IoPort::new(self.io_base + REG_ISR).inw() }
     }
 
     pub fn power_on(&self) {
@@ -264,13 +269,14 @@ impl Rtl8139 {
         self.write_command(CommandReg::RESET.bits());
 
         // Wait until the RST bit is cleared
-        while self.read_command() & CommandReg::RESET.bits() != 0 { }
+        while self.read_command() & CommandReg::RESET.bits() != 0 {}
     }
 
     pub fn init_rx_buffer(&self) {
         // Write buffer memory location to the RBSTART register
         unsafe {
-            IoPort::new(self.io_base + REG_RBSTART).outdw(self.rx_state.lock().rx_buffer.as_ptr() as u32);
+            IoPort::new(self.io_base + REG_RBSTART)
+                .outdw(self.rx_state.lock().rx_buffer.as_ptr() as u32);
         }
     }
 
@@ -306,9 +312,7 @@ impl Rtl8139 {
     }
 
     pub fn read_capr(&self) -> u16 {
-        unsafe {
-            IoPort::new(self.io_base + REG_CAPR).inw()
-        }
+        unsafe { IoPort::new(self.io_base + REG_CAPR).inw() }
     }
 
     pub fn write_capr(&self, capr: u16) {
@@ -336,7 +340,7 @@ impl Rtl8139 {
                 rx.rx_buffer[offset],
                 rx.rx_buffer[offset + 1],
                 rx.rx_buffer[offset + 2],
-                rx.rx_buffer[offset + 3]
+                rx.rx_buffer[offset + 3],
             ]);
 
             let status = ReceiveStatus::from_bits_truncate(header as u16);
@@ -374,7 +378,10 @@ impl Rtl8139 {
         let mut tx = self.tx_state.lock();
 
         if data.len() > 1792 {
-            warn!("Maximum transmission size is 1792 bytes, dropping packet: {} bytes", data.len());
+            warn!(
+                "Maximum transmission size is 1792 bytes, dropping packet: {} bytes",
+                data.len()
+            );
             return;
         }
 
@@ -405,7 +412,9 @@ impl Rtl8139 {
             // Write the physical address to the TSAD register
             let physical_address = tx.tx_buffers[desc].as_ptr() as u32;
             let tsad_port = self.io_base + REG_TSAD0 + (desc as u16 * 4);
-            unsafe { IoPort::new(tsad_port).outdw(physical_address); }
+            unsafe {
+                IoPort::new(tsad_port).outdw(physical_address);
+            }
 
             // Write the length to the TSD register
             // This also sets OWN to 0, starting the transmission
@@ -463,15 +472,17 @@ impl ISR for Rtl8139ISR {
 }
 
 pub fn plugin() {
-    let rtl8139 = pci_bus().iter().find(|device| {
-        device.read_vendor_id() == 0x10ec && device.read_device_id() == 0x8139
-    });
+    let rtl8139 = pci_bus()
+        .iter()
+        .find(|device| device.read_vendor_id() == 0x10ec && device.read_device_id() == 0x8139);
 
-    let Some (rtl8139) = rtl8139 else { return };
+    let Some(rtl8139) = rtl8139 else { return };
     info!("Found RTL8139 device!");
 
     // Enable I/O access AND PCI Bus Mastering (DMA)
-    rtl8139.write_command(rtl8139.read_command() | Command::IoEnable as u16 | Command::BusMasterEnable as u16);
+    rtl8139.write_command(
+        rtl8139.read_command() | Command::IoEnable as u16 | Command::BusMasterEnable as u16,
+    );
 
     let bar0 = rtl8139.read_bar(0);
     if bar0 & 0x1 == 0 {
@@ -484,10 +495,10 @@ pub fn plugin() {
 
     let irq_num = rtl8139.read_interrupt_line();
     let irq_enum = match irq_num {
-        9  => Irq::Free1,
+        9 => Irq::Free1,
         10 => Irq::Free2,
         11 => Irq::Free3,
-        _  => panic!("Unsupported PCI IRQ: {}", irq_num),
+        _ => panic!("Unsupported PCI IRQ: {}", irq_num),
     };
     PIC.lock().allow(irq_enum);
 

@@ -16,8 +16,8 @@ use crate::syscall::functions::thread::{
     sys_thread_exit, sys_thread_get_id, sys_thread_wait, sys_thread_yield,
 };
 use crate::syscall::functions::time::sys_get_system_time;
-use crate::syscall::user_api::SyscallFunction;
 use core::arch::naked_asm;
+use usrlib::user_api::SyscallFunction;
 
 /// Global syscall function table.
 static SYSCALL_TABLE: SyscallFunctionTable = SyscallFunctionTable::new();

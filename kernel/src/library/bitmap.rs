@@ -5,11 +5,9 @@
  * License: GPLv3
  */
 
+use crate::filesystem::tarfs::{FsError, filesystem};
 use alloc::vec;
 use alloc::vec::Vec;
-use log::info;
-use crate::filesystem::tarfs::{filesystem, FsError};
-use crate::library::bitmap::Compression::BitFields;
 
 /// Represents a bitmap image loaded from a BMP file.
 /// The pixel data is stored as a vector of 32-bit color values in ARGB format.
@@ -98,9 +96,7 @@ impl Bitmap {
     pub fn from_bytes(data: &[u8]) -> Option<Bitmap> {
         // Get a reference to the BMP file header inside the given byte slice
         let header_slice = &data[..size_of::<BitmapFileHeader>()];
-        let header = unsafe {
-            &*(header_slice.as_ptr() as *const BitmapFileHeader)
-        };
+        let header = unsafe { &*(header_slice.as_ptr() as *const BitmapFileHeader) };
 
         if header.signature != [0x42, 0x4D] {
             return None;
@@ -128,7 +124,10 @@ impl Bitmap {
             .map(|&[b, g, r]| color(r, g, b, 0xFF))
             .collect();
 
-        Some(Bitmap { header: *header, pixel_data })
+        Some(Bitmap {
+            header: *header,
+            pixel_data,
+        })
     }
 
     /// Get the width of the bitmap in pixels.

@@ -135,6 +135,9 @@ Cargo.lock
 *.tar
 towbootctl
 
+# Application binaries, built into the initrd by the apps' Makefiles
+initrd/apps/
+
 # Ignore GameBoy ROM files, keep 2048 as demo
 initrd/roms/*.gb
 !initrd/roms/2048.gb
