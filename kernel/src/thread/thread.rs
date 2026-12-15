@@ -9,8 +9,8 @@
 use crate::allocator::noop::NoOpAllocator;
 use crate::consts::STACK_SIZE;
 use crate::device::cpu;
-use crate::paging::frames::PhysAddr;
 use crate::paging::pages::{self, PageTable, write_cr3};
+use crate::process::process;
 use crate::thread::scheduler::scheduler;
 use alloc::alloc::Allocator;
 use alloc::boxed::Box;
@@ -119,7 +119,7 @@ unsafe extern "C" fn thread_switch(
 unsafe extern "C" fn thread_user_start(stack_ptr: usize) {
     naked_asm!(
         "mov rsp, rdi", // Switch stack to the fake interrupt frame
-        "iretq" // Return to user mode (as if we were returning from an interrupt)
+        "iretq"         // Return to user mode (as if we were returning from an interrupt)
     )
 }
 
@@ -129,6 +129,7 @@ unsafe extern "C" fn thread_user_start(stack_ptr: usize) {
 #[repr(C)]
 pub struct Thread {
     id: usize,
+    process_id: usize,
     is_kernel_thread: bool,
     pml4_table: &'static PageTable,
     kernel_stack: Vec<u64>,                      // Memory for the kernel stack
@@ -138,31 +139,27 @@ pub struct Thread {
 }
 
 impl Thread {
-    /// Create a new user thread with the given entry function and mapping the frames for `app_image`
-    pub fn new_app_thread(entry: fn(), app_image: (PhysAddr, usize)) -> Box<Thread> {
-        let mut thread = Self::new_kernel_thread(entry);
-        thread.is_kernel_thread = false;
-
-        let pml4_table = pages::create_user_mapping();
-        let user_stack = unsafe {
-            pages::map_user_code(pml4_table, app_image.0, app_image.1);
-            pages::map_user_stack(pml4_table)
-        };
-        
-        thread.user_stack = Some(user_stack);
-        thread.pml4_table = pml4_table;
-
-        thread
+    /// Get the ID of the process that owns this thread.
+    pub fn process_id(&self) -> usize {
+        self.process_id
     }
 
-    pub fn new_user_thread(entry: fn()) -> Box<Thread> {
+    /// Create a new user thread with the given entry function and mapping the frames for `app_image`
+    pub fn new_user_thread(
+        entry: fn(),
+        process_id: usize,
+    ) -> Box<Thread> {
         let mut thread = Self::new_kernel_thread(entry);
         thread.is_kernel_thread = false;
 
-        let pml4_table = pages::create_user_mapping();
-        let user_stack = unsafe { pages::map_user_stack(pml4_table) };
+        let pml4_table = unsafe { process::get_address_space(process_id).expect("cannot find given pid") };
+        let user_stack = unsafe {
+            pages::map_user_stack(pml4_table)
+        };
+
         thread.user_stack = Some(user_stack);
         thread.pml4_table = pml4_table;
+        thread.process_id = process_id;
 
         thread
     }
@@ -204,14 +201,17 @@ impl Thread {
         let mut kernel_stack = Vec::<u64>::with_capacity(STACK_SIZE / 8);
         kernel_stack.extend(core::iter::repeat_n(0, kernel_stack.capacity()));
 
-        // Set the stack pointer to the top of the stack
-        let stack_ptr = ptr::from_ref(&kernel_stack[kernel_stack.capacity() - 1]) as usize;
+        // The stack pointer is set in `prepare_kernel_stack()`
+        let stack_ptr = 0;
 
-        let pml4_table = pages::kernel_page_tables();
+        let pid = process::kernel_process_id();
+        let pml4_table =
+            unsafe { process::get_address_space(pid).expect("cannot find kernel process") };
 
         // Create a new thread object
         let mut thread = Box::new(Thread {
             id: next_id(),
+            process_id: pid,
             is_kernel_thread: true,
             pml4_table,
             kernel_stack,
@@ -261,7 +261,15 @@ impl Thread {
     fn prepare_kernel_stack(&mut self) {
         let kickoff = (Thread::kickoff_kernel_thread as *const ()) as u64;
         let thread = ptr::from_mut(self) as u64;
-        let length = self.kernel_stack.len();
+        let mut length = self.kernel_stack.len();
+
+        // The System V ABI requires rsp % 16 == 8 when a function is entered (right after `call`
+        // pushed the return address). 'kickoff' is entered via `ret`, which leaves rsp at the slot
+        // above its address. If the top of the stack is 16-byte aligned, place 'kickoff' one slot
+        // lower. Otherwise, locals with 16-byte alignment (e.g. u128) end up misaligned.
+        if (Self::get_top_of_stack(&self.kernel_stack) as usize).is_multiple_of(16) {
+            length -= 1;
+        }
 
         self.kernel_stack[length - 1] = kickoff; // Address of 'kickoff'
         self.kernel_stack[length - 2] = 0; // r8
@@ -281,7 +289,7 @@ impl Thread {
         self.kernel_stack[length - 16] = 0; // rbp
         self.kernel_stack[length - 17] = 0x2; // rflags (IE = 0); interrupts disabled
 
-        self.stack_ptr -= size_of::<u64>() * 16;
+        self.stack_ptr = ptr::from_ref(&self.kernel_stack[length - 17]) as usize;
     }
 
     /// Called indirectly by using the prepared stack in 'thread_start' and 'thread_switch'.

@@ -87,23 +87,23 @@ impl Process {
 
 /// Add a process to the list of active processes.
 pub fn add_process(process: Process) {
-    todo!("process::add_process() is not implemented yet!");
+    PROCESSES.lock().insert(process.id(), process);
 }
 
 /// Remove a process from the list of active processes.
 /// The removed proces is returned.
 pub fn remove_process(process_id: usize) -> Option<Process> {
-    todo!("process::remove_process() is not implemented yet!");
+    PROCESSES.lock().remove(&process_id)
 }
 
 /// Get the name of a process by its ID.
 pub fn get_app_name(process_id: usize) -> Option<String> {
-    todo!("process::get_app_name() is not implemented yet!");
+    PROCESSES.lock().get(&process_id).map(Process::name).map(Into::into)
 }
 
 /// Get a reference to the address space of a process by its ID.
 /// The reference has static lifetime, which is unsafe.
 /// The caller is responsible for ensuring that the address space reference does not outlive the process.
 pub unsafe fn get_address_space(process_id: usize) -> Option<&'static mut PageTable> {
-    todo!("process::get_address_space() is not implemented yet!");
+    PROCESSES.lock().get(&process_id).map(|p| unsafe { Process::address_space(p) })
 }

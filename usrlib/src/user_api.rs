@@ -25,6 +25,7 @@ pub enum SyscallFunction {
     GetSystemTime,
     Print,
     GetKeyEvent,
+    ProcessGetId,
     NumSyscalls, // Last entry to count number of syscalls
 }
 
@@ -61,6 +62,11 @@ pub fn usr_thread_exit() -> ! {
 /// Returns the ID of the current thread.
 pub fn usr_thread_get_id() -> usize {
     unsafe { syscall0(SyscallFunction::ThreadGetId) as usize }
+}
+
+/// Returns the ID of the current process.
+pub fn usr_process_get_id() -> usize {
+    unsafe { syscall0(SyscallFunction::ProcessGetId) as usize }
 }
 
 /// Returns the current system time in milliseconds.

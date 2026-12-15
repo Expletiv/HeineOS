@@ -3,7 +3,9 @@ resolver = "2"
 
 members = [
     "kernel",
-    "apps/hello"
+    "apps/hello",
+    "apps/syscall_demo",
+    "apps/paging_demo",
 ]
 
 # [profile.release]

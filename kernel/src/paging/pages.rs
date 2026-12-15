@@ -18,24 +18,6 @@ use alloc::vec::Vec;
 use bitflags::bitflags;
 use core::arch::asm;
 use core::{fmt, ptr};
-use usrlib::once::Once;
-
-/// Global reference to kernel page tables.
-/// These are initialized once during boot and remain valid as long as the operating system runs.
-static KERNEL_PAGE_TABLES: Once<&'static mut PageTable> = Once::new();
-
-/// Get a reference to the kernel page tables.
-/// During the first call to this function, the pages tables are created and initialized.
-/// CAUTION: This means, that this function should only be called
-///          after the page frame allocator has been initialized.
-pub fn kernel_page_tables() -> &'static mut PageTable {
-    KERNEL_PAGE_TABLES.init(|| create_kernel_mapping());
-
-    // This is somewhat tricky:
-    // The `Once` stores a mutable reference to the page tables and hands out a const reference to this mutable reference.
-    // We need to convert the const reference to a mutable one, by calling `get_mut()`.
-    unsafe { KERNEL_PAGE_TABLES.get_mut().unwrap() }
-}
 
 /// Number of entries in a page table.
 const PAGE_TABLE_ENTRIES: usize = 512;
@@ -262,15 +244,6 @@ pub fn create_kernel_mapping() -> &'static mut PageTable {
     let pml4 = PageTable::new().expect("Failed to allocate frame for PML4!");
     // Do not map the first page due to null pointer bugs
     pml4.map(PAGE_SIZE as u64, num_pages - 1, 4, true, false, None);
-
-    pml4
-}
-
-/// Create a new Page Map Level 4 (PML4) and initialize it with a mapping of the full physical memory.
-/// Copies all the entries of the kernel page table (which has to be initialized first)
-pub fn create_user_mapping() -> &'static mut PageTable {
-    let pml4 = PageTable::new().expect("failed to allocate frame for PML4");
-    pml4.entries.copy_from_slice(&kernel_page_tables().entries);
 
     pml4
 }

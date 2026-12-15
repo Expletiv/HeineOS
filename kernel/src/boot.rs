@@ -29,6 +29,7 @@ use crate::interrupt::dispatcher;
 use crate::logger::Logger;
 use crate::paging::frames::{FRAME_ALLOCATOR, PhysAddr};
 use crate::paging::pages;
+use crate::process::process::{get_address_space, kernel_process_id};
 use log::{debug, error, info};
 use uefi::boot::MemoryType;
 use uefi::mem::memory_map::{MemoryMap, MemoryMapOwned};
@@ -105,14 +106,6 @@ pub extern "C" fn main(multiboot_magic: u32, multiboot: &multiboot::BootInfo) ->
     init_physical_memory_allocator(&memory_map);
     adjust_max_physical_address(&memory_map);
 
-    let pml4 = pages::kernel_page_tables();
-    unsafe {
-        pages::map_framebuffer(pml4);
-        pages::write_cr3(pml4);
-    };
-
-    info!("Kernel initialized successfully!");
-
     let heap_start = unsafe {
         FRAME_ALLOCATOR
             .lock()
@@ -121,6 +114,14 @@ pub extern "C" fn main(multiboot_magic: u32, multiboot: &multiboot::BootInfo) ->
     };
 
     init_allocator(heap_start.raw() as usize, HEAP_SIZE);
+
+    let pml4 =
+        unsafe { get_address_space(kernel_process_id()).expect("kernel process not found") };
+    unsafe {
+        pages::write_cr3(pml4);
+    };
+
+    info!("Kernel initialized successfully!");
 
     // Find initial ramdisk (initrd) in memory
     let initrd = multiboot

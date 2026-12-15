@@ -10,7 +10,9 @@
 use crate::allocator;
 use crate::consts::USER_CODE_VIRT_START;
 use crate::library::queue::LinkedQueue;
-use crate::process::{loader};
+use crate::paging::pages;
+use crate::process::process::Process;
+use crate::process::{loader, process};
 use crate::thread::idle_thread::idle_thread;
 use crate::thread::thread::Thread;
 use alloc::boxed::Box;
@@ -72,6 +74,13 @@ impl Scheduler {
         }
     }
 
+    /// Get the ID of the currently active process.
+    pub fn get_active_pid(&self) -> usize {
+        let state = self.state.lock();
+
+        state.active_thread.as_ref().unwrap().process_id()
+    }
+
     /// Get the ID of the currently active thread.
     pub fn get_active_tid(&self) -> usize {
         let state = self.state.lock();
@@ -89,17 +98,24 @@ impl Scheduler {
         state.active_thread.as_mut().unwrap().start();
     }
 
-    /// Create a new process that runs the given application.
+    /// Create a new process that runs the given application. Returns its PID.
     pub fn spawn_process(&self, app_path: &str) -> Option<usize> {
-        let app_image = loader::load_app(app_path);
+        let (phys_addr, num_frames) = loader::load_app(app_path);
 
-        // Set the entry function to `USER_CODE_VIRT_START` 
+        // Set the entry function to `USER_CODE_VIRT_START`
         let entry = unsafe { core::mem::transmute(USER_CODE_VIRT_START as *const u8) };
 
-        let thread = Thread::new_app_thread(entry, app_image);
+        let process = Process::new(app_path);
+        let pt = unsafe { process.address_space() };
+        unsafe { pages::map_user_code(pt, phys_addr, num_frames) };
+        let pid = process.id();
+
+        process::add_process(process);
+
+        let thread = Thread::new_user_thread(entry, pid);
 
         self.ready(thread);
-        Some(1)
+        Some(pid)
     }
 
     /// Register a new thread in the ready queue.
@@ -134,12 +150,28 @@ impl Scheduler {
     }
 
     pub fn cleanup_terminated_threads(&self) {
-        let Some(mut state) = self.state.try_lock() else {
-            return;
-        };
+        loop {
+            // Take one terminated thread out of the queue, but release the scheduler lock before
+            // removing its process: if a preempted thread holds the process lock, it must still be
+            // possible to switch back to it, otherwise we would spin forever.
+            let thread = {
+                let Some(mut state) = self.state.try_lock() else {
+                    return;
+                };
+                state.terminated_threads.dequeue()
+            };
 
-        // Drop all terminated threads
-        while let Some(thread) = state.terminated_threads.dequeue() {}
+            let Some(thread) = thread else {
+                return;
+            };
+
+            // Remove the process if it is not the kernel process
+            if thread.process_id() != process::kernel_process_id() {
+                process::remove_process(thread.process_id());
+            }
+
+            // The thread (and its kernel stack) is dropped here
+        }
     }
 
     /// Yield the CPU and switch to the next thread in the ready queue.
