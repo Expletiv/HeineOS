@@ -7,7 +7,6 @@
 
 #![no_std]
 #![feature(abi_x86_interrupt)]
-#![feature(unsafe_cell_access)]
 #![feature(c_size_t)]
 #![feature(allocator_api)]
 // Silence compiler warnings.
@@ -46,6 +45,7 @@ mod library;
 mod logger;
 mod multiboot;
 mod paging;
+mod process;
 mod syscall;
 mod thread;
 

@@ -8,7 +8,9 @@
  */
 
 use crate::allocator;
+use crate::consts::USER_CODE_VIRT_START;
 use crate::library::queue::LinkedQueue;
+use crate::process::{loader};
 use crate::thread::idle_thread::idle_thread;
 use crate::thread::thread::Thread;
 use alloc::boxed::Box;
@@ -85,6 +87,19 @@ impl Scheduler {
 
         // The active thread is never None, since we must at least have the idle thread.
         state.active_thread.as_mut().unwrap().start();
+    }
+
+    /// Create a new process that runs the given application.
+    pub fn spawn_process(&self, app_path: &str) -> Option<usize> {
+        let app_image = loader::load_app(app_path);
+
+        // Set the entry function to `USER_CODE_VIRT_START` 
+        let entry = unsafe { core::mem::transmute(USER_CODE_VIRT_START as *const u8) };
+
+        let thread = Thread::new_app_thread(entry, app_image);
+
+        self.ready(thread);
+        Some(1)
     }
 
     /// Register a new thread in the ready queue.

@@ -9,6 +9,7 @@
 use crate::allocator::noop::NoOpAllocator;
 use crate::consts::STACK_SIZE;
 use crate::device::cpu;
+use crate::paging::frames::PhysAddr;
 use crate::paging::pages::{self, PageTable, write_cr3};
 use crate::thread::scheduler::scheduler;
 use alloc::alloc::Allocator;
@@ -139,6 +140,23 @@ pub struct Thread {
 }
 
 impl Thread {
+    /// Create a new user thread with the given entry function and mapping the frames for `app_image`
+    pub fn new_app_thread(entry: fn(), app_image: (PhysAddr, usize)) -> Box<Thread> {
+        let mut thread = Self::new_kernel_thread(entry);
+        thread.is_kernel_thread = false;
+
+        let pml4_table = pages::create_user_mapping();
+        let user_stack = unsafe {
+            pages::map_user_code(pml4_table, app_image.0, app_image.1);
+            pages::map_user_stack(pml4_table)
+        };
+        
+        thread.user_stack = Some(user_stack);
+        thread.pml4_table = pml4_table;
+
+        thread
+    }
+
     pub fn new_user_thread(entry: fn()) -> Box<Thread> {
         let mut thread = Self::new_kernel_thread(entry);
         thread.is_kernel_thread = false;

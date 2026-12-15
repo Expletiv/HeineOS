@@ -8,7 +8,7 @@
  * License: GPLv3
  */
 use crate::allocator::noop::NoOpAllocator;
-use crate::consts::{PAGE_SIZE, STACK_SIZE, USER_STACK_VIRT_START};
+use crate::consts::{PAGE_SIZE, STACK_SIZE, USER_CODE_VIRT_START, USER_STACK_VIRT_START};
 use crate::device::terminal::framebuffer;
 use crate::interrupt::dispatcher::{IntVectors, InterruptVector};
 use crate::interrupt::isr::ISR;
@@ -152,6 +152,7 @@ impl PageTable {
         level: usize,
         kernel: bool,
         device: bool,
+        phys_addr: Option<PhysAddr> // Physical address of already allocated frames by the caller
     ) -> usize {
         assert!(level > 0 && level <= 4, "invalid level {level} given");
         assert!(
@@ -160,6 +161,7 @@ impl PageTable {
         );
 
         let mut addr = virt_addr;
+        let mut phys_addr = phys_addr;
         let mut mapped = 0;
 
         // Shifts the virt_addr to get the index into the page table
@@ -196,6 +198,9 @@ impl PageTable {
             } else {
                 if kernel && level == 1 {
                     entry_addr = PhysAddr::new(addr);
+                } else if level == 1 && let Some(phys_addr) = phys_addr {
+                    // Use the provided frames by the caller at the given address (only on the lowest level)
+                    entry_addr = phys_addr
                 } else {
                     // Only allocate a new page if a page frame is needed or we are not on level 1
                     // doing a 1:1 mapping (kernel = true)
@@ -211,13 +216,15 @@ impl PageTable {
             if level == 1 {
                 mapped += 1;
                 addr += PAGE_SIZE as u64;
+                phys_addr = phys_addr.map(|p| p + PAGE_SIZE);
             } else {
                 // entry_addr refers to a page table
                 let page_table = unsafe { entry_addr.as_mut_ptr::<PageTable>().as_mut() }.unwrap();
 
-                let n_mapped = page_table.map(addr, num_pages - mapped, level - 1, kernel, device);
+                let n_mapped = page_table.map(addr, num_pages - mapped, level - 1, kernel, device, phys_addr);
                 mapped += n_mapped;
                 addr += (n_mapped * PAGE_SIZE) as u64;
+                phys_addr = phys_addr.map(|p| p + n_mapped * PAGE_SIZE);
             }
         }
 
@@ -254,7 +261,7 @@ pub fn create_kernel_mapping() -> &'static mut PageTable {
 
     let pml4 = PageTable::new().expect("Failed to allocate frame for PML4!");
     // Do not map the first page due to null pointer bugs
-    pml4.map(PAGE_SIZE as u64, num_pages - 1, 4, true, false);
+    pml4.map(PAGE_SIZE as u64, num_pages - 1, 4, true, false, None);
 
     pml4
 }
@@ -273,7 +280,7 @@ pub unsafe fn map_framebuffer(pml4_table: &mut PageTable) {
     let framebuffer = framebuffer().lock();
     let num_pages = framebuffer.size_in_bytes().div_ceil(PAGE_SIZE);
 
-    pml4_table.map(framebuffer.address(), num_pages, 4, true, true);
+    pml4_table.map(framebuffer.address(), num_pages, 4, true, true, None);
 }
 
 /// Create a mapping for the user stack in the given virtual address space.
@@ -283,7 +290,7 @@ pub unsafe fn map_user_stack(pml4_table: &mut PageTable) -> Vec<u64, NoOpAllocat
     let stack_size = STACK_SIZE / size_of::<u64>();
 
     let num_pages = STACK_SIZE.div_ceil(PAGE_SIZE);
-    pml4_table.map(USER_STACK_VIRT_START as u64, num_pages, 4, false, false);
+    pml4_table.map(USER_STACK_VIRT_START as u64, num_pages, 4, false, false, None);
 
     unsafe {
         Vec::<u64, NoOpAllocator>::from_raw_parts_in(
@@ -293,6 +300,10 @@ pub unsafe fn map_user_stack(pml4_table: &mut PageTable) -> Vec<u64, NoOpAllocat
             NoOpAllocator::new(),
         )
     }
+}
+
+pub unsafe fn map_user_code(pml4_table: &mut PageTable, code_start: PhysAddr, num_frames: usize) {
+    pml4_table.map(USER_CODE_VIRT_START as u64, num_frames, 4, false, false, Some(code_start));
 }
 
 struct PageFaultISR;

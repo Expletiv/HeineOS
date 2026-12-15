@@ -1,5 +1,5 @@
 use crate::demo::{
-    lesson1, lesson2, lesson4, lesson5, lesson6, lesson7, lesson8, lesson9, lesson10, lesson11,
+    lesson1, lesson2, lesson4, lesson5, lesson6, lesson7, lesson8, lesson9, lesson10, lesson11, lesson12,
 };
 use crate::device::terminal::{framebuffer, terminal};
 use crate::library::bitmap::Bitmap;
@@ -34,6 +34,7 @@ fn demo_loop() {
         println!("b. Sycall Demo");
         println!("c. Page Frame Demo");
         println!("d. Paging Demo");
+        println!("e. User Process Demo");
 
         let bitmap = Bitmap::read_from_file("heine.bmp");
         match bitmap {
@@ -70,7 +71,7 @@ fn demo_loop() {
                     lesson7::DEMO_RUNNING.store(false, Ordering::Relaxed);
                 }
             }
-            'a'..='d' => {
+            'a'..='e' => {
                 terminal().lock().clear();
 
                 match c {
@@ -78,6 +79,7 @@ fn demo_loop() {
                     'b' => lesson9::syscall_demo(),
                     'c' => lesson10::page_frame_demo(),
                     'd' => lesson11::paging_demo(),
+                    'e' => lesson12::user_process_demo(),
                     _ => {}
                 }
 
