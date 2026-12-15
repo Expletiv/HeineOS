@@ -19,7 +19,6 @@ use core::arch::naked_asm;
 use core::fmt::Display;
 use core::sync::atomic::AtomicUsize;
 use core::{fmt, ptr};
-use usrlib::user_api::usr_thread_exit;
 
 static THREAD_ID_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -120,7 +119,6 @@ unsafe extern "C" fn thread_switch(
 unsafe extern "C" fn thread_user_start(stack_ptr: usize) {
     naked_asm!(
         "mov rsp, rdi", // Switch stack to the fake interrupt frame
-        "pop rdi",
         "iretq" // Return to user mode (as if we were returning from an interrupt)
     )
 }
@@ -193,12 +191,9 @@ impl Thread {
         self.kernel_stack[offset - 3] = (3 << 3) | 3;
 
         // RIP -> where iretq jumps to
-        self.kernel_stack[offset - 4] = (Thread::kickoff_user_thread as *const ()) as u64;
+        self.kernel_stack[offset - 4] = (self.entry as *const ()) as u64;
 
-        // Argument to kickoff_user_thread()
-        self.kernel_stack[offset - 5] = ptr::from_mut(self) as u64;
-
-        let stack_ptr = ptr::from_ref(&self.kernel_stack[offset - 5]) as usize;
+        let stack_ptr = ptr::from_ref(&self.kernel_stack[offset - 4]) as usize;
 
         unsafe { thread_user_start(stack_ptr) };
     }
@@ -304,11 +299,6 @@ impl Thread {
         }
 
         scheduler().exit();
-    }
-
-    fn kickoff_user_thread(&self) {
-        (self.entry)();
-        usr_thread_exit();
     }
 
     /// Get a pointer to the top of the given stack.

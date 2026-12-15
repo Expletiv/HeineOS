@@ -59,7 +59,7 @@ bitflags! {
 impl PageFlags {
     /// Flags used for page table entries referring to kernel memory (i.e., not accessible from user space).
     fn kernel_flags() -> Self {
-        PageFlags::PRESENT | PageFlags::WRITEABLE | PageFlags::USER_ACCESSIBLE
+        PageFlags::PRESENT | PageFlags::WRITEABLE
     }
 
     /// Flags used for page table entries referring to user space memory (e.g., user stack, application code).
